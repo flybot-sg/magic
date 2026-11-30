@@ -388,6 +388,17 @@
         (is (= [3 3] [@(ns-resolve ns-sym 'x) @(ns-resolve ns-sym 'y)]))
         (finally (Directory/Delete dir true))))))
 
+(deftest compile-file-runs-a-top-level-void-call
+  (let [dir (temp-dir)
+        sym (symbol (str "magic.test.tmp.voidcall" (gensym)))]
+    (try
+      (write-ns! dir sym ".clj"
+                 (str "(ns " sym ")\n(def calls (System.Collections.ArrayList.))\n"
+                      "(.Insert ^System.Collections.ArrayList calls 0 :called)"))
+      (compile-units! dir [sym])
+      (is (= [:called] (vec @(ns-resolve sym 'calls))))
+      (finally (Directory/Delete dir true)))))
+
 (defn- relative-to
   [dir path]
   (subs path (inc (count dir))))
