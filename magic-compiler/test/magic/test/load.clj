@@ -182,10 +182,6 @@
         (is (= 2 @(ns-resolve (find-ns sym) 'b)))
         (finally (Directory/Delete dir true))))))
 
-(defn- eval-root-cause [form]
-  (try (api/eval form) nil
-       (catch Exception e (root-cause e))))
-
 (defn- eval-thrown [form]
   (try (api/eval form) nil
        (catch Exception e e)))
@@ -202,15 +198,29 @@
                  (try (throw (InvalidOperationException. "boom")) (finally nil))
                  (if (string? (str)) (throw (InvalidOperationException. "boom")) 1)]]
     (testing (pr-str form)
-      (let [e (eval-root-cause form)]
+      (let [e (eval-thrown form)]
         (is (= InvalidOperationException (type e)))
         (is (= "boom" (some-> e .Message))))))
-  (testing "a form with a value still returns it"
-    (is (= 3 (api/eval '(+ 1 2))))
+  (testing "a form with a value still returns it, boxed as its own type"
+    (is (= [[Int64 3] [Int32 1] [Double 1.5] [Boolean true] [Char \a] [DateTime (DateTime. 0)]]
+           (map (comp (juxt type identity) api/eval)
+                '[(+ 1 2) (int 1) 1.5 true \a (DateTime. 0)])))
     (is (= :caught (api/eval '(try (throw (InvalidOperationException. "boom"))
                                    (catch InvalidOperationException _ :caught))))))
   (testing "a void call still returns nil"
     (is (nil? (api/eval '(System.Console/Write ""))))))
+
+(deftest eval-lets-runtime-errors-through
+  (testing "a host exception keeps its type"
+    (is (= ArgumentOutOfRangeException
+           (type (eval-thrown '(clojure.lang.RT/nth [] 3))))))
+  (testing "an ex-info keeps its message and data"
+    (let [e (eval-thrown '(throw (ex-info "boom" {:a 1})))]
+      (is (= [clojure.lang.ExceptionInfo "boom" {:a 1}]
+             [(type e) (some-> e .Message) (ex-data e)]))))
+  (testing "the stack trace keeps the throwing fn's frame"
+    (let [e (eval-thrown '((fn thrower [] (clojure.lang.RT/nth [] 3))))]
+      (is (string/includes? (str (some-> e .StackTrace)) "$thrower")))))
 
 (defn- at-7-3 [form]
   (with-meta form {:line 7 :column 3}))
@@ -307,7 +317,7 @@
       (File/WriteAllText path "(def a 1)\n\n(throw (Exception. \"boom\"))")
       (let [e (try (load-file path) nil
                    (catch clojure.lang.Compiler+CompilerException e e))]
-        (is (= [path 3 "boom"] [(.FileSource e) (.Line e) (root-message e)]))
+        (is (= [Exception "boom"] [(type (ex-cause e)) (ex-message (ex-cause e))]))
         (is (= {:clojure.error/phase :execution :clojure.error/source path
                 :clojure.error/line 3 :clojure.error/column 1}
                (ex-data e))))
@@ -400,7 +410,9 @@
   (let [[path _ e] (unit-compile-error "(def a 1)\n(throw (Exception. \"boom\"))")]
     (is (= {:clojure.error/phase :execution :clojure.error/source path
             :clojure.error/line 3 :clojure.error/column 2}
-           (ex-data e))))
+           (ex-data e)))
+    ;; compile-file runs the form's void method through an Action, not eval's Func
+    (is (= [Exception "boom"] [(type (ex-cause e)) (ex-message (ex-cause e))])))
   ;; a compile error takes compile-file's *file*, relative to the load path
   (let [[_ source e] (unit-compile-error "(def a 1)\n(defn f [] (undefined-sym 1))")]
     (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source source
@@ -424,3 +436,18 @@
                (ex-data e))))
       (finally (Directory/Delete dir true)))))
 
+(deftest nested-load-reports-the-innermost-file
+  (let [dir   (temp-dir)
+        inner (symbol (str "magic.test.tmp.inner" (gensym)))
+        outer (symbol (str "magic.test.tmp.outer" (gensym)))]
+    (try
+      (let [inner-path (write-ns! dir inner ".clj"
+                                  (str "(ns " inner ")\n\n(def ok 1)\n(clojure.lang.RT/nth [] 3)\n"))
+            _          (write-ns! dir outer ".clj" (str "(ns " outer ")\n(require '" inner ")\n"))
+            e          (try (load-in dir outer) nil
+                            (catch Exception e e))]
+        (is (= clojure.lang.Compiler+CompilerException (type e)))
+        (is (= [:execution inner-path 4]
+               (map (ex-data e) [:clojure.error/phase :clojure.error/source :clojure.error/line])))
+        (is (= ArgumentOutOfRangeException (type (ex-cause e)))))
+      (finally (Directory/Delete dir true)))))

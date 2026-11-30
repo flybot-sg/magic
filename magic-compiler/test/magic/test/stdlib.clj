@@ -17,9 +17,7 @@
    (symbol #'clojure.core/map)))
 
 (deftest test-symbol-no-conversion
-  ;; m/eval invokes the compiled form reflectively, wrapping throws in
-  ;; TargetInvocationException, so assert on the directly-invoked fn instead.
-  (clojure.test/is (thrown? ArgumentException (symbol 1))))
+  (clojure.test/is (thrown? ArgumentException (magic.api/eval '(symbol 1)))))
 
 ;;; read+string (1.10)
 
