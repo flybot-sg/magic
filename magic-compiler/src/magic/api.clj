@@ -57,15 +57,15 @@
 (defn- compile-expression-type
   "Compiles expr into a static method `eval` on a new type, and returns the type."
   [expr ctx opts]
-  (let [ast (ana/analyze expr)
+  (let [eval? (:compiled-for-eval opts)
+        return-type (if eval? Object System.Void)
+        ast (ana/analyze expr)
         il (magic/compile ast)
         ;; named after the file's unit, not *ns*: an ns form's (in-ns ...)
         ;; compiles while *ns* is still the caller's
         expr-name (u/gensym (str "<magic>_" (or (::unit opts) (-> *ns* str munge)) "_expr"))
         expr-type (.DefineType magic.emission/*module* expr-name abstract-sealed)
-        expr-method (if (:compiled-for-eval opts)
-                      (.DefineMethod expr-type "eval" public-static Object Type/EmptyTypes)
-                      (.DefineMethod expr-type "eval" public-static))
+        expr-method (.DefineMethod expr-type "eval" public-static return-type Type/EmptyTypes)
         expr-ilg (.GetILGenerator expr-method)
         ctx' (assoc ctx
                     ::il/type-builder expr-type
@@ -73,11 +73,9 @@
                     ::il/ilg expr-ilg)]
     (il/emit! ctx'
               [il
-               (if (:compiled-for-eval opts)
-                 (magic/convert ast Object)
-                 (il/pop))
+               (magic/convert ast return-type)
                (il/ret)])
-    (when-not (:compiled-for-eval opts)
+    (when-not eval?
       (il/emit! ctx (il/call expr-method)))
     (.CreateType expr-type)))
 

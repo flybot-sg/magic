@@ -12,6 +12,7 @@
 - `compile` reads `#=` under `*read-eval*` false, as `require` does - [#241](https://github.com/flybot-sg/magic/issues/241).
 - `(load "part-one")` compiles to the DLL `load` looks for, so the part loads without its source - [#241](https://github.com/flybot-sg/magic/issues/241).
 - **Breaking:** `eval` throws a form's runtime error as is, and reports a compile error as a located `:compile-syntax-check` `CompilerException` caused by the original; `require` and `load-file` make a runtime error their `:execution` error's cause. Before, these were a `TargetInvocationException` and a `ClojureException` - [#199](https://github.com/flybot-sg/magic/issues/199).
+- A namespace whose top-level form calls a `void` method compiles to a DLL - [#199](https://github.com/flybot-sg/magic/issues/199).
 
 ### Runtime
 - `CompilerException` carries its phase and location in `ex-data`, so `ex-triage` reports a syntax error, and an error in a file that `require` loads throws one too - [#197](https://github.com/flybot-sg/magic/issues/197), [#239](https://github.com/flybot-sg/magic/issues/239).
