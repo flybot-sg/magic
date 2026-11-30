@@ -11,10 +11,10 @@
             magic.spells.lift-keywords
             [magic.emission :refer [*module* fresh-module]]
             [clojure.string :as string])
-  (:import [clojure.lang RT LineNumberingTextReader]
+  (:import [clojure.lang LineNumberingTextReader LispReader+ReaderException Compiler Compiler+CompilerException]
            [System.IO Path Directory File]
            [System.Reflection MethodAttributes TypeAttributes]
-           [System.Reflection.Emit AssemblyBuilder ModuleBuilder]
+           [System.Runtime.ExceptionServices ExceptionDispatchInfo]
            [System.Security.Cryptography SHA256]))
 
 (def empty-args (into-array []))
@@ -36,9 +36,28 @@
 ;; before clojure.core, against the previous one
 (def ^:private source-extensions [".cljr" ".cljc" ".clj"])
 
-(defn compile-expression [expr ctx opts]
-  (when-not (:suppress-print-forms opts)
-    (println "[compile-expression]" (-> expr (trim 30)) (str *ns*) (ns-aliases *ns*)))
+(defn- rethrow
+  "Throws e again, keeping its stack trace."
+  [^Exception e]
+  (.Throw (ExceptionDispatchInfo/Capture e))
+  nil)
+
+(defn- compile-error
+  "cause as a CompilerException at the :file, :line and :column of its ex-data
+   where they are a string and integers, else at the bound location."
+  [cause]
+  (let [{:keys [file line column]} (ex-data cause)]
+    (Compiler+CompilerException.
+     (if (string? file) file *file*)
+     (int (if (integer? line) line @Compiler/LineVar))
+     (int (if (integer? column) column @Compiler/ColumnVar))
+     nil
+     Compiler+CompilerException/PhaseCompileSyntaxCheckKeyword
+     cause)))
+
+(defn- compile-expression-type
+  "Compiles expr into a static method `eval` on a new type, and returns the type."
+  [expr ctx opts]
   (let [ast (ana/analyze expr)
         il (magic/compile ast)
         ;; named after the file's unit, not *ns*: an ns form's (in-ns ...)
@@ -63,7 +82,39 @@
                (il/ret)])
     (when-not (:compiled-for-eval opts)
       (il/emit! ctx (il/call expr-method)))
-    (.CreateType expr-type)
+    (.CreateType expr-type)))
+
+(defn- at-location
+  "(f) with expr's line and column bound where it has them, as Compiler.eval does."
+  [expr f]
+  (let [{:keys [line column]} (meta expr)]
+    ;; the stdlib's own CompilerExceptions read the location from these
+    (with-bindings (cond-> {}
+                     line   (assoc Compiler/LineVar (int line))
+                     column (assoc Compiler/ColumnVar (int column)))
+      (f))))
+
+(defn- as-compile-error
+  "(f), its failure a compile error at the bound location."
+  [f]
+  (try
+    (f)
+    (catch Exception e
+      ;; error-compiler wraps the analyzer's error in an ex-info of its own
+      (let [data  (ex-data e)
+            cause (or (when (contains? data :ast) (:exception data)) e)]
+        (if (instance? Compiler+CompilerException cause)
+          (rethrow cause)
+          (throw (compile-error cause)))))))
+
+(defn- compiling
+  [expr f]
+  (at-location expr #(as-compile-error f)))
+
+(defn compile-expression [expr ctx opts]
+  (when-not (:suppress-print-forms opts)
+    (println "[compile-expression]" (-> expr (trim 30)) (str *ns*) (ns-aliases *ns*)))
+  (let [expr-type (compiling expr #(compile-expression-type expr ctx opts))]
     (.Invoke (.GetMethod expr-type "eval") nil empty-args)))
 
 (defn- macroexpand-top-level
@@ -81,13 +132,16 @@
 (defn compile-expression-top-level [expr ctx opts]
   (when-not (:suppress-print-forms opts)
     (println "[compile-expression-top-level]" expr))
-  (let [expr (macroexpand-top-level expr)]
-    (if (and (seq? expr)
-             (= 'do (first expr)))
-      (reduce (fn [_ expr'] (compile-expression-top-level expr' ctx opts))
-              nil
-              (rest expr))
-      (compile-expression expr ctx opts))))
+  (at-location
+   expr
+   (fn []
+     (let [expr (as-compile-error #(macroexpand-top-level expr))]
+       (if (and (seq? expr)
+                (= 'do (first expr)))
+         (reduce (fn [_ expr'] (compile-expression-top-level expr' ctx opts))
+                 nil
+                 (rest expr))
+         (compile-expression expr ctx opts))))))
 
 (defn clojure-clr-init-class-name
   "Port of clojure.lang.Compiler/InitClassName"
@@ -193,40 +247,23 @@
       (string/replace "/" ".")
       (str extension)))
 
-(defn- analysis-error
-  "A ClojureException naming the innermost analyzer error, and caused by it."
-  [e]
-  (loop [e e
-         data (ex-data e)
-         source-span (-> data :meta :source-span)
-         file (:file data)]
-    (if-let [e' (:exception data)]
-      (recur e' (ex-data e') (or (-> (ex-data e') :meta :source-span) source-span) (or (:file (ex-data e') file)))
-      (clojure.lang.ClojureException.
-       (str (.Message e) (:name data) " (compiling " file ":" (:start-line source-span) ":" (:start-column source-span) ")")
-       e))))
-
 (defn- unit-error
   "e, thrown by the form at line and column of the unit at path."
   [path line column e]
   (cond
-    ;; already located, e.g. by a unit this one requires
-    (instance? clojure.lang.Compiler+CompilerException e)
-    e
-
     (and (instance? System.Reflection.TargetInvocationException e)
-         (instance? clojure.lang.Compiler+CompilerException (.InnerException e)))
+         (instance? Compiler+CompilerException (.InnerException e)))
     (.InnerException e)
 
     :else
-    (clojure.lang.Compiler+CompilerException.
+    (Compiler+CompilerException.
      path (int line) (int column) nil
      ;; a form runs through MethodInfo.Invoke, which wraps what it throws, so
      ;; anything unwrapped failed before running
      (if (instance? System.Reflection.TargetInvocationException e)
-       clojure.lang.Compiler+CompilerException/PhaseExecutionKeyword
-       clojure.lang.Compiler+CompilerException/PhaseCompileSyntaxCheckKeyword)
-     (if (instance? clojure.lang.ExceptionInfo e) (analysis-error e) e))))
+       Compiler+CompilerException/PhaseExecutionKeyword
+       Compiler+CompilerException/PhaseCompileSyntaxCheckKeyword)
+     e)))
 
 (defn compile-file
   ([path module]
@@ -262,13 +299,13 @@
                                ::il/type-builder   ns-type
                                ::il/method-builder init-method
                                ::il/ilg            init-ilg}
-             file             (System.IO.File/OpenText path)
+             file             (File/OpenText path)
              module-file-name (str module-name ".dll")]
          (reset-global-gensym-counter!)
          (type-lookup-cache-clear!)
          ;; evals get a module of the unit's own: the counters reset above
          ;; would repeat type names already in the enclosing load's module
-         (with-bindings {clojure.lang.Compiler/CompilerContextVar (volatile! nil)}
+         (with-bindings {Compiler/CompilerContextVar (volatile! nil)}
            (try
              (let [rdr    (LineNumberingTextReader. file)
                    ;; an :eof sentinel keeps a genuine reader failure from looking
@@ -278,10 +315,10 @@
                    read-1 (fn []
                             (try
                               (read read-opts rdr)
-                              (catch clojure.lang.LispReader+ReaderException e
-                                (throw (clojure.lang.Compiler+CompilerException.
+                              (catch LispReader+ReaderException e
+                                (throw (Compiler+CompilerException.
                                         path (.Line e) (.Column e) nil
-                                        clojure.lang.Compiler+CompilerException/PhaseReadKeyword
+                                        Compiler+CompilerException/PhaseReadKeyword
                                         (.InnerException e))))))]
                (loop []
                  (let [line   (.LineNumber rdr)
@@ -290,6 +327,9 @@
                    (when-not (= ::eof expr)
                      (try
                        (compile-expression-top-level expr ctx (assoc opts ::unit (str module)))
+                       ;; a compile error, or a required unit's error, is already located
+                       (catch Compiler+CompilerException e
+                         (rethrow e))
                        (catch Exception e
                          ;; the form's position, as upstream's Compile1 takes it
                          (let [{:keys [line column] :or {line line column column}} (meta expr)]
@@ -329,13 +369,10 @@
        (compile-file (.FullName file) (munge (str namespace)) opts)
        (throw (Exception. (str "could not find source file for namespace " namespace)))))))
 
-(defn present-error [e]
-  (throw (analysis-error e)))
-
 (defn- eval-module
   "The enclosing `load`'s module, made on first use; a fresh one outside a load."
   []
-  (if-let [^clojure.lang.Volatile unit (.deref clojure.lang.Compiler/CompilerContextVar)]
+  (if-let [^clojure.lang.Volatile unit (.deref Compiler/CompilerContextVar)]
     (let [thread         System.Threading.Thread/CurrentThread
           ;; only the thread that made the module gets it: emitting into one module
           ;; from two threads fails
@@ -349,15 +386,12 @@
     (fresh-module "eval")))
 
 (defn eval [expr]
-  (try
-    (binding [*module* (eval-module)]
-      (let [ctx {::il/module-builder *module*}]
-        (compile-expression-top-level
-         expr ctx
-         {:compiled-for-eval true
-          :suppress-print-forms true})))
-    (catch clojure.lang.ExceptionInfo e
-      (present-error e))))
+  (binding [*module* (eval-module)]
+    (let [ctx {::il/module-builder *module*}]
+      (compile-expression-top-level
+       expr ctx
+       {:compiled-for-eval true
+        :suppress-print-forms true}))))
 
 (defn runtime-compile-file [file path]
   (compile-file (.FullName file) path {:suppress-print-forms true}))

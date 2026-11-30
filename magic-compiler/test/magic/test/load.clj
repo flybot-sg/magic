@@ -186,6 +186,10 @@
   (try (api/eval form) nil
        (catch Exception e (root-cause e))))
 
+(defn- eval-thrown [form]
+  (try (api/eval form) nil
+       (catch Exception e e)))
+
 (deftest eval-of-a-form-that-only-throws
   (doseq [form '[(throw (InvalidOperationException. "boom"))
                  (let [] (throw (InvalidOperationException. "boom")))
@@ -207,6 +211,52 @@
                                    (catch InvalidOperationException _ :caught))))))
   (testing "a void call still returns nil"
     (is (nil? (api/eval '(System.Console/Write ""))))))
+
+(defn- at-7-3 [form]
+  (with-meta form {:line 7 :column 3}))
+
+(defn- syntax-error-at [line column]
+  {:clojure.error/phase :compile-syntax-check :clojure.error/source "a.clj"
+   :clojure.error/line line :clojure.error/column column})
+
+(defmacro bad-location []
+  (throw (ex-info "bad location" {:file 1 :line "x" :column :y})))
+
+(deftest eval-wraps-compile-errors
+  (binding [*file* "a.clj"]
+    (testing "a form without a location takes the enclosing one"
+      (let [e (with-bindings {clojure.lang.Compiler/LineVar   (int 5)
+                              clojure.lang.Compiler/ColumnVar (int 1)}
+                (eval-thrown 'bar))]
+        (is (= clojure.lang.Compiler+CompilerException (type e)))
+        (is (= (syntax-error-at 5 1) (ex-data e)))
+        (is (= "Unable to resolve symbol: bar" (ex-message (ex-cause e))))))
+    (testing "the form's location"
+      (let [e (eval-thrown (at-7-3 '(if)))]
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (= "Wrong number of args to if, had: 0" (ex-message (ex-cause e))))))
+    (testing "a stdlib CompilerException is rethrown as is, at the form's location"
+      (let [e (eval-thrown (at-7-3 '(defrecord BadFields ["x"])))]
+        (is (= clojure.lang.Compiler+CompilerException (type e)))
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (string/starts-with? (str (ex-message (ex-cause e)))
+                                 "defrecord and deftype fields must be symbols"))
+        (is (string/includes? (str (some-> e .StackTrace)) "$validate-fields"))))
+    (testing "a location in the cause's ex-data of the wrong type gives way to the form's"
+      (let [e (eval-thrown (at-7-3 '(magic.test.load/bad-location)))]
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (= ["bad location" {:file 1 :line "x" :column :y}]
+               [(ex-message (ex-cause e)) (ex-data (ex-cause e))]))))
+    (testing "a do's sub-form without a location of its own takes the do's"
+      (let [e (eval-thrown (at-7-3 '(do 1 bar)))]
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (= "Unable to resolve symbol: bar" (ex-message (ex-cause e))))))
+    (testing "a macro's error, until macroexpansion errors get their own phases"
+      (let [e (eval-thrown (at-7-3 '(let [x])))]
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (= ArgumentException (type (ex-cause e))))
+        (is (string/starts-with? (str (ex-message (ex-cause e)))
+                                 "let requires an even number of forms"))))))
 
 (deftest load-string-evaluates-every-form
   (is (= 3 (load-string "(def magic-test-load-string 1) (+ 1 2)")))
@@ -263,6 +313,20 @@
                (ex-data e))))
       (finally (Directory/Delete dir true)))))
 
+(deftest load-file-reports-a-compile-error-as-compile-syntax-check
+  (let [dir  (temp-dir)
+        path (Path/Combine dir "badif.clj")]
+    (try
+      (File/WriteAllText path "(def a 1)\n\n(def b 2)\n(defn g [] (if))")
+      (let [e (try (load-file path) nil
+                   (catch clojure.lang.Compiler+CompilerException e e))]
+        ;; the analyzer's own location for the if
+        (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source path
+                :clojure.error/line 4 :clojure.error/column 13}
+               (ex-data e)))
+        (is (= "Wrong number of args to if, had: 0" (ex-message (ex-cause e)))))
+      (finally (Directory/Delete dir true)))))
+
 (deftest load-file-reports-a-read-error-as-read-source
   (let [dir  (temp-dir)
         path (Path/Combine dir "unreadable.clj")]
@@ -314,9 +378,13 @@
         (is (= [3 3] [@(ns-resolve ns-sym 'x) @(ns-resolve ns-sym 'y)]))
         (finally (Directory/Delete dir true))))))
 
-(defn- compile-error
-  "Compile a unit of source after its ns form: [path ex-data] of the
-   CompilerException it throws."
+(defn- relative-to
+  [dir path]
+  (subs path (inc (count dir))))
+
+(defn- unit-compile-error
+  "Compile a unit of source after its ns form: [path relative-path e] of the
+   CompilerException e it throws."
   [source]
   (let [dir  (temp-dir)
         sym  (symbol (str "magic.test.tmp.unit" (gensym)))
@@ -325,18 +393,20 @@
       (binding [*load-paths* [dir] *compile-path* dir *compile-files* true]
         (api/compile-namespace sym {:suppress-print-forms true}))
       nil
-      (catch clojure.lang.Compiler+CompilerException e [path (ex-data e)])
+      (catch clojure.lang.Compiler+CompilerException e [path (relative-to dir path) e])
       (finally (Directory/Delete dir true)))))
 
 (deftest compile-file-reports-where-a-unit-failed
-  (let [[path data] (compile-error "(def a 1)\n(throw (Exception. \"boom\"))")]
+  (let [[path _ e] (unit-compile-error "(def a 1)\n(throw (Exception. \"boom\"))")]
     (is (= {:clojure.error/phase :execution :clojure.error/source path
             :clojure.error/line 3 :clojure.error/column 2}
-           data)))
-  (let [[path data] (compile-error "(def a 1)\n(defn f [] (undefined-sym 1))")]
-    (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source path
+           (ex-data e))))
+  ;; a compile error takes compile-file's *file*, relative to the load path
+  (let [[_ source e] (unit-compile-error "(def a 1)\n(defn f [] (undefined-sym 1))")]
+    (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source source
             :clojure.error/line 3 :clojure.error/column 2}
-           data))))
+           (ex-data e)))
+    (is (= "Unable to resolve symbol: undefined-sym" (ex-message (ex-cause e))))))
 
 (deftest compile-file-reports-where-a-required-unit-failed
   (let [dir      (temp-dir)
@@ -349,7 +419,8 @@
                      (compile root-sym))
                    nil
                    (catch clojure.lang.Compiler+CompilerException e e))]
-        (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source dep-path
+        (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source (relative-to dir dep-path)
                 :clojure.error/line 2 :clojure.error/column 2}
                (ex-data e))))
       (finally (Directory/Delete dir true)))))
+

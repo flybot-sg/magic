@@ -4,6 +4,18 @@
             [clojure.clr.shell :as shell]
             clojure.test))
 
+(defn compile-error-cause
+  "The message of the cause of the :compile-syntax-check CompilerException that
+   evaluating form throws. A string either way, so a failing re-find fails rather
+   than errors."
+  [form]
+  (try (m/eval form) "no CompilerException"
+       (catch clojure.lang.Compiler+CompilerException e
+         (let [phase (:clojure.error/phase (ex-data e))]
+           (if (= :compile-syntax-check phase)
+             (str (ex-message (ex-cause e)))
+             (str "phase " phase))))))
+
 (defmacro cljclr=magic [& exprs]
   `(do ~@(map (fn [expr] `(clojure.test/is (= ~expr (m/eval (quote ~expr))))) exprs)))
 
