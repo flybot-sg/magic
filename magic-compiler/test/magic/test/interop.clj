@@ -48,17 +48,13 @@
 
 (deftest unresolvable-type-hint-spaced-pipe
   (clojure.test/is
-   (thrown-with-msg?
-    System.Exception
-    #"Unable to resolve type hint"
-    (m/eval '(System.Guid. ^|System.Byte [] | (byte-array 16))))))
+   (re-find #"Unable to resolve type hint"
+            (compile-error-cause '(System.Guid. ^|System.Byte [] | (byte-array 16))))))
 
 (deftest unresolvable-type-hint-bare-symbol
   (clojure.test/is
-   (thrown-with-msg?
-    System.Exception
-    #"Unable to resolve type hint"
-    (m/eval '(System.Guid. ^NoSuchType (byte-array 16))))))
+   (re-find #"Unable to resolve type hint"
+            (compile-error-cause '(System.Guid. ^NoSuchType (byte-array 16))))))
 
 (deftest resolvable-array-type-hint-still-works
   (cljclr=magic

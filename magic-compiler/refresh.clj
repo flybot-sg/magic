@@ -99,8 +99,9 @@
                 (println "ok")
                 failed
                 (catch Exception e
-                  (println "FAILED:" (.Message e))
-                  (conj failed [ns (.Message e)]))))
+                  (let [message (str (.Message e) (some->> e .InnerException .Message (str ": ")))]
+                    (println "FAILED:" message)
+                    (conj failed [ns message])))))
             []
             namespaces)))
 
