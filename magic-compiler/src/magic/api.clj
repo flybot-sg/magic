@@ -1,7 +1,7 @@
 (ns magic.api
   (:refer-clojure :exclude [compile load-file eval])
   (:require [magic.analyzer :as ana]
-            [magic.analyzer.types :as types :refer [tag ast-type type-lookup-cache-clear!]]
+            [magic.analyzer.types :refer [type-lookup-cache-clear!]]
             [magic.core :as magic]
             [magic.util :as u]
             [mage.core :as il]
@@ -17,7 +17,6 @@
            [System.Runtime.ExceptionServices ExceptionDispatchInfo]
            [System.Security.Cryptography SHA256]))
 
-(def empty-args (into-array []))
 (def public-static (enum-or MethodAttributes/Public MethodAttributes/Static))
 (def abstract-sealed (enum-or TypeAttributes/Public TypeAttributes/Abstract TypeAttributes/Sealed))
 
@@ -65,10 +64,7 @@
         expr-name (u/gensym (str "<magic>_" (or (::unit opts) (-> *ns* str munge)) "_expr"))
         expr-type (.DefineType magic.emission/*module* expr-name abstract-sealed)
         expr-method (if (:compiled-for-eval opts)
-                      (.DefineMethod expr-type "eval" public-static
-                                     ;; a form that only throws or recurs has no type
-                                     (if (types/disregard-type? ast) System.Void (ast-type ast))
-                                     Type/EmptyTypes)
+                      (.DefineMethod expr-type "eval" public-static Object Type/EmptyTypes)
                       (.DefineMethod expr-type "eval" public-static))
         expr-ilg (.GetILGenerator expr-method)
         ctx' (assoc ctx
@@ -77,7 +73,8 @@
                     ::il/ilg expr-ilg)]
     (il/emit! ctx'
               [il
-               (when-not (:compiled-for-eval opts)
+               (if (:compiled-for-eval opts)
+                 (magic/convert ast Object)
                  (il/pop))
                (il/ret)])
     (when-not (:compiled-for-eval opts)
@@ -114,8 +111,13 @@
 (defn compile-expression [expr ctx opts]
   (when-not (:suppress-print-forms opts)
     (println "[compile-expression]" (-> expr (trim 30)) (str *ns*) (ns-aliases *ns*)))
-  (let [expr-type (compiling expr #(compile-expression-type expr ctx opts))]
-    (.Invoke (.GetMethod expr-type "eval") nil empty-args)))
+  (let [expr-type (compiling expr #(compile-expression-type expr ctx opts))
+        method    (.GetMethod expr-type "eval")]
+    ;; a delegate, not MethodInfo.Invoke, which would wrap what the form throws
+    (if (:compiled-for-eval opts)
+      (.Invoke ^|System.Func`1[System.Object]| (.CreateDelegate method |System.Func`1[System.Object]|))
+      (do (.Invoke ^Action (.CreateDelegate method Action))
+          nil))))
 
 (defn- macroexpand-top-level
   "Expands macro calls, not inline functions, until the form stops changing."
@@ -247,24 +249,6 @@
       (string/replace "/" ".")
       (str extension)))
 
-(defn- unit-error
-  "e, thrown by the form at line and column of the unit at path."
-  [path line column e]
-  (cond
-    (and (instance? System.Reflection.TargetInvocationException e)
-         (instance? Compiler+CompilerException (.InnerException e)))
-    (.InnerException e)
-
-    :else
-    (Compiler+CompilerException.
-     path (int line) (int column) nil
-     ;; a form runs through MethodInfo.Invoke, which wraps what it throws, so
-     ;; anything unwrapped failed before running
-     (if (instance? System.Reflection.TargetInvocationException e)
-       Compiler+CompilerException/PhaseExecutionKeyword
-       Compiler+CompilerException/PhaseCompileSyntaxCheckKeyword)
-     e)))
-
 (defn compile-file
   ([path module]
    (compile-file path module nil))
@@ -333,7 +317,10 @@
                        (catch Exception e
                          ;; the form's position, as upstream's Compile1 takes it
                          (let [{:keys [line column] :or {line line column column}} (meta expr)]
-                           (throw (unit-error path line column e)))))
+                           (throw (Compiler+CompilerException.
+                                   path (int line) (int column) nil
+                                   Compiler+CompilerException/PhaseExecutionKeyword
+                                   e)))))
                      (recur))))
                (.Close rdr))
              (finally
