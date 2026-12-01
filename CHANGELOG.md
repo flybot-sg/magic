@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.14.0 - 2026-12-01
+
+**The Unity Editor hot-reloads saved Clojure on MAGIC, the same compiler as the player.** Set the Editor runtime to MAGIC in Project Settings > MAGIC and run `nos build :dev` once. A save then re-evaluates the file with no restart. ClojureCLR stays in the package as the fallback until the next release.
+
+**`load-file`, `load-string` and `clojure.main` scripts run, and errors report as on JVM Clojure.** `eval` throws a form's own exception. A compile error is a `CompilerException` with its file, line and phase. A reload compiles a file into one assembly, so later compiles no longer slow down. Hosts and tools meet several breaking changes: the compiler hook vars, `RT.Initialize`, `CodeLoadOrder`, `nos`'s command line and the `nostrand.deps` namespaces.
 
 ### Compiler
 - A `loop` whose `recur` widens a binding whose init contains `fn`, `for` or `lazy-seq` now compiles to a DLL - [#179](https://github.com/flybot-sg/magic/issues/179).
@@ -17,6 +21,7 @@
 ### Runtime
 - `CompilerException` carries its phase and location in `ex-data`, so `ex-triage` reports a syntax error, and an error in a file that `require` loads throws one too - [#197](https://github.com/flybot-sg/magic/issues/197), [#239](https://github.com/flybot-sg/magic/issues/239).
 - `load-file`, `load-string`, `load-reader` and `clojure.main` scripts now run - [#192](https://github.com/flybot-sg/magic/issues/192).
+- `load-file`, `load-string` and a hot reload compile a file into one assembly instead of one per top-level form, so compiles no longer slow down as reloads add up. Over 200 reloads of one file, a reload used to slow from 125 ms to 306 ms, and now takes a flat 105 ms - [#239](https://github.com/flybot-sg/magic/issues/239).
 - `*file*` in a loaded file holds its path instead of `#eval#` - [#192](https://github.com/flybot-sg/magic/issues/192).
 - `clojure.main` reports an uncaught error and exits 1, instead of crashing Mono - [#192](https://github.com/flybot-sg/magic/issues/192).
 - **Breaking:** Recompiling `clojure.core` in a running process no longer disconnects the compiler. A host sets `clojure.lang.Compiler/Backend` instead of binding `*eval-form-fn*` and the other compiler hook vars, which are gone - [#186](https://github.com/flybot-sg/magic/issues/186).
@@ -51,7 +56,7 @@
 - **Breaking:** `Magic.Unity.Clojure.GetVar` is renamed `Var`, and `GetVar<T>` is renamed `Deref<T>`, since it returns the var's value - [#213](https://github.com/flybot-sg/magic/issues/213).
 
 ### Tooling
-- Every C# assembly carries the full commit SHA that the SDK's SourceLink stamps into `InformationalVersion`, so `nos version` reports `0.13.0+<sha>`. The csprojs no longer run `git describe` themselves, which ends the `+v0.11.0-0-g<hash>` form a tag checkout stamped since [#75](https://github.com/flybot-sg/magic/issues/75).
+- Every C# assembly carries the full commit SHA that the SDK's SourceLink stamps into `InformationalVersion`, so `nos version` reports `0.14.0+<sha>`. The csprojs no longer run `git describe` themselves, which ends the `+v0.11.0-0-g<hash>` form a tag checkout stamped since [#75](https://github.com/flybot-sg/magic/issues/75).
 
 ## v0.13.0 - 2026-09-09
 
