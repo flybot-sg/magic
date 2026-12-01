@@ -1,120 +1,89 @@
 using System;
-using System.Reflection;
+using System.Collections.Generic;
 using clojure.lang;
+using Debug = UnityEngine.Debug;
 
 namespace Magic.Unity
 {
-    /// <summary>
-    /// MAGIC's Unity-specific Clojure integration
-    /// </summary>
     public static class Clojure
     {
-        static bool _booted = false;
-        static Var RequireVar;
+        static Clojure()
+        {
+#if UNITY_EDITOR && !MAGIC_RUNTIME_IN_EDITOR // ClojureCLR Editor
+            try
+            {
+                SourceRootInstaller.Install(); // before RT.Init, which loads user.clj
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+            RT.Init();
+#else
+#if !UNITY_EDITOR && ENABLE_IL2CPP // MAGIC IL2CPP Player
+            RuntimeBootstrapFlag.DisableFileLoad = true;
+#endif
+            RT.Initialize();
+#if UNITY_EDITOR // MAGIC Editor: Editor/Compiler ships magic.api
+            RT.UseMagicCompiler();
+            try
+            {
+                DepsRootInstaller.Install(); // before RT.Init, which loads user.clj
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+            RT.Init();
+#endif
+#endif
+        }
 
         /// <summary>
-        /// Initialize the Clojure runtime.
+        /// Boots the runtime. The other members boot it on first use via the static
+        /// constructor, so this is needed before using clojure.lang directly.
         /// </summary>
-        /// <remarks>
-        /// This must be run before any Clojure functions can run. The
-        /// Magic.Unity integration functions do this automatically.
-        /// </remarks>
         public static void Boot()
         {
-            if (!_booted)
-            {
-                _booted = true;
-                BootMagicRuntime();
-                RequireVar = RT.var("clojure.core", "require");
-            }
-        }
-
-        // The bootstrap below uses API that only exists in MAGIC's Clojure
-        // fork: RuntimeBootstrapFlag.CodeLoadOrder, RT.Initialize with the
-        // doRuntimePostBoostrap parameter, and RT.TryLoadInitType. A consumer
-        // may keep a ClojureCLR Clojure.dll in Assets for in-editor runtime
-        // compilation; Unity dedups managed plugins by file name, so this
-        // file can end up compiled against that copy. Bind the fork-only
-        // members via reflection: when the fork is present the full MAGIC
-        // bootstrap runs, when it is absent the bootstrap is skipped and
-        // ClojureCLR self-initializes on first RT.var.
-        static void BootMagicRuntime()
-        {
-            var clojureAssembly = typeof(RT).Assembly;
-            var bootstrapFlagType = clojureAssembly.GetType("clojure.lang.RuntimeBootstrapFlag");
-            var codeLoadOrderField = bootstrapFlagType?.GetField("CodeLoadOrder", BindingFlags.Public | BindingFlags.Static);
-            var codeSourceType = bootstrapFlagType?.GetNestedType("CodeSource");
-            var initializeMethod = typeof(RT).GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(bool), typeof(bool) }, null);
-            var tryLoadInitTypeMethod = typeof(RT).GetMethod("TryLoadInitType", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
-            if (codeLoadOrderField == null || codeSourceType == null || initializeMethod == null || tryLoadInitTypeMethod == null)
-            {
-                // Silent skip is correct for ClojureCLR (no RuntimeBootstrapFlag).
-                // A non-null bootstrapFlagType means the fork is loaded but a member
-                // moved, so warn rather than let the player die later with no pointer here.
-                if (bootstrapFlagType != null)
-                    UnityEngine.Debug.LogWarning(
-                        "MAGIC runtime bootstrap skipped: the Magic.Unity scripts and the loaded "
-                        + "Clojure.dll are from different MAGIC versions (missing fork member "
-                        + "RuntimeBootstrapFlag.CodeLoadOrder, RT.Initialize(bool,bool), or "
-                        + "RT.TryLoadInitType). Reimport the MAGIC Unity package so its scripts "
-                        + "and Clojure.dll come from the same version.");
-                return;
-            }
-#if UNITY_EDITOR
-            SetCodeLoadOrder(codeLoadOrderField, codeSourceType, new[] { "InitType", "FileSystem" });
-#elif ENABLE_IL2CPP
-            SetCodeLoadOrder(codeLoadOrderField, codeSourceType, new[] { "InitType" });
-#endif
-            initializeMethod.Invoke(null, new object[] { true, false });
-            tryLoadInitTypeMethod.Invoke(null, new object[] { "clojure/core" });
-        }
-
-        static void SetCodeLoadOrder(FieldInfo codeLoadOrderField, Type codeSourceType, string[] sourceNames)
-        {
-            var codeLoadOrder = Array.CreateInstance(codeSourceType, sourceNames.Length);
-            for (var i = 0; i < sourceNames.Length; i++)
-            {
-                codeLoadOrder.SetValue(Enum.Parse(codeSourceType, sourceNames[i]), i);
-            }
-            codeLoadOrderField.SetValue(null, codeLoadOrder);
         }
 
         /// <summary>
-        /// Lookup a Clojure var
+        /// The absolute source roots the Editor loads namespaces from, e.g. to watch
+        /// with ClojureReloader: from reload.edn in a ClojureCLR Editor, from
+        /// the project's deps file in a MAGIC Editor. Empty in a player.
         /// </summary>
-        /// <param name="ns">The namespace of the var</param>
-        /// <param name="name">The name of the var</param>
-        /// <returns></returns>
-        public static Var GetVar(string ns, string name)
+        public static IReadOnlyList<string> SourceRoots
         {
-            Boot();
+            get
+            {
+#if UNITY_EDITOR && !MAGIC_RUNTIME_IN_EDITOR
+                return SourceRootInstaller.Installed;
+#elif UNITY_EDITOR
+                return DepsRootInstaller.Installed;
+#else
+                return Array.Empty<string>();
+#endif
+            }
+        }
+
+        public static Var Var(string ns, string name)
+        {
             return RT.var(ns, name);
         }
 
         /// <summary>
-        /// Lookup a Clojure var and cast to a known type
+        /// Returns the var's current value as T. A later redefinition (hot reload,
+        /// REPL) does not reach the returned value. Casting a type-hinted fn to its
+        /// Magic.Function type lets callers invoke it without boxing.
         /// </summary>
-        /// <remarks>
-        /// Useful when the var is known to be a function with type hints.
-        /// Casting to a Magic.Function type in that case avoids boxing.
-        /// </remarks>
-        /// <param name="ns">The namespace of the var</param>
-        /// <param name="name">The name of the var</param>
-        /// <returns></returns>
-        public static T GetVar<T>(string ns, string name)
+        public static T Deref<T>(string ns, string name)
         {
-            Boot();
             return (T)(RT.var(ns, name).deref());
         }
 
-        /// <summary>
-        /// Require a Clojure namespace
-        /// </summary>
-        /// <param name="ns">The name of the namespace</param>
         public static void Require(string ns)
         {
-            Boot();
-            RequireVar.invoke(Symbol.intern(ns));
+            RT.var("clojure.core", "require").invoke(Symbol.intern(null, ns));
         }
     }
 }

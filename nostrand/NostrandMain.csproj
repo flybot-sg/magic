@@ -1,4 +1,3 @@
-<!-- <Project InitialTargets="PreBuild" Sdk="Microsoft.NET.Sdk"> -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -8,9 +7,6 @@
   <ItemGroup>
     <Content Include="Scripts/nos-core" Link="nos" CopyToOutputDirectory="PreserveNewest" Condition="'$(TargetFramework)' == 'net6.0'" />
     <Content Include="Scripts/nos-framework" Link="nos" CopyToOutputDirectory="PreserveNewest" Condition="'$(TargetFramework)' == 'net471'" />
-    <Content Include="nostrand/**/*.*">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>  
   </ItemGroup>
 
   <ItemGroup>
@@ -26,23 +22,4 @@
   <ItemGroup>
     <Reference Include="references/*.dll" />
   </ItemGroup>
-
-  <Target Name="SetSourceRevisionId" BeforeTargets="InitializeSourceControlInformation">
-    <Exec 
-      Command="git describe --tags --long --always --match='v*' --abbrev=8"
-      StandardOutputImportance="low"
-      ConsoleToMSBuild="True"
-      IgnoreExitCode="False"
-      >
-      <Output PropertyName="SourceRevisionId" TaskParameter="ConsoleOutput"/>
-    </Exec>
-  </Target>
-
-  <!-- <Target Name="PreBuild">
-    <Exec Command="sh Scripts/patch-assembly-info.sh" />
-  </Target>
-  <Target Name="PostBuild" AfterTargets="Build">
-    <Exec Command="sh Scripts/unpatch-assembly-info.sh" />
-    <Exec Command="sh Scripts/aot-assemblies.sh $(OutDir)" Condition="'$(Configuration)'=='Release'" />
-  </Target> -->
 </Project>

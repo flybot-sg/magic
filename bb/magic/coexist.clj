@@ -36,12 +36,11 @@
         :when (not= v (get fields k))]
     (str (name k) "=" (pr-str (get fields k)) " (expected " (pr-str v) ")")))
 
-(defn- clj-dlls [dir]
-  (mapcat #(fs/glob dir (str "*" %)) unity/clj-extensions))
+(defn- stdlib-clj-count []
+  (count (unity/clj-dlls (unity/plugin-dir :magic))))
 
 (defn- shipped-clj-count []
-  (+ (count (clj-dlls (unity/runtime-dir :magic)))
-     (count (clj-dlls consumer-dir))))
+  (+ (stdlib-clj-count) (count (unity/clj-dlls consumer-dir))))
 
 (def ^:private csharp-fields
   "The C# assembly carries no define constraint, so both states report it alike."
@@ -52,7 +51,9 @@
   "The two valid Editor states, keyed by the runtime the Editor loads, each
    with the probe fields that must hold."
   (delay
-    (let [n (str (shipped-clj-count))]
+    (let [n (str (shipped-clj-count))
+          s (str (stdlib-clj-count))
+          c (str (count (unity/clj-dlls (unity/plugin-dir :compiler))))]
       {:clojure-clr {:symbol? false
                      :probe   (merge csharp-fields
                                      {:symbol            "unset"
@@ -60,15 +61,17 @@
                                       :core-clj-loadable "false"
                                       :clojure-versions  "[1.11.0.0]"
                                       :editor-clj-refs   "0"
-                                      :player-clj-refs   n})}
+                                      :player-clj-refs   n
+                                      :compiler-in-domain "0"})}
        :magic       {:symbol? true
                      :probe   (merge csharp-fields
                                      {:symbol            "set"
-                                      :preloaded-clj     n
+                                      :preloaded-clj     s
                                       :core-clj-loadable "true"
                                       :clojure-versions  "[1.0.0.0]"
-                                      :editor-clj-refs   n
-                                      :player-clj-refs   n})}})))
+                                      :editor-clj-refs   s
+                                      :player-clj-refs   n
+                                      :compiler-in-domain c})}})))
 
 (defn- pack-tarball!
   "Pack pkg into a UPM tarball at tgz; exclude paths are relative to pkg."
@@ -271,16 +274,19 @@
                            "Editor/CljPluginConstraints.cs.meta"]))
 
 (defn- consumer-metas
-  "Each fixture consumer DLL's meta state: :constrained, :unconstrained, or :no-meta."
+  "Each fixture consumer DLL's meta state."
   []
   (into (sorted-map)
-        (for [dll (clj-dlls consumer-dir)
-              :let [meta-file (str dll ".meta")]]
+        (for [dll (unity/clj-dlls consumer-dir)
+              :let [meta-file (str dll ".meta")
+                    entries   (when (fs/exists? meta-file)
+                                (unity/define-constraints (slurp meta-file)))]]
           [(str (fs/file-name dll))
            (cond
-             (not (fs/exists? meta-file))                         :no-meta
-             (str/includes? (slurp meta-file) unity/magic-symbol) :constrained
-             :else                                                :unconstrained)])))
+             (not (fs/exists? meta-file))          :no-meta
+             (= [unity/consumer-entry] entries)    :player-only
+             (empty? entries)                      :unconstrained
+             :else                                 :other)])))
 
 (def ^:private constrainer-tag "[Magic.Unity/CljPluginConstraints]")
 
@@ -289,10 +295,10 @@
   [log-text]
   (let [lines (filter #(str/includes? % constrainer-tag) (str/split-lines log-text))]
     {:brought (some->> lines
-                       (keep #(second (re-find #"brought (\d+) already-imported" %)))
+                       (keep #(second (re-find #"made (\d+) already-imported" %)))
                        first
                        parse-long)
-     :refused (first (filter #(str/includes? % "would not take the constraint") lines))
+     :refused (first (filter #(str/includes? % "would not take the player-only constraint") lines))
      :lines   (count lines)}))
 
 (defn- upgrade-verdict
@@ -303,12 +309,12 @@
    nobody notices. Its own log line is what pins which entry point ran."
   [before after fields reconcile broken]
   (let [not-baseline (remove #(= :unconstrained (val %)) before)
-        not-constrained (remove #(= :constrained (val %)) after)
+        not-constrained (remove #(= :player-only (val %)) after)
         brought      (:brought reconcile)
         ;; Exact: Consumer/ holds the fixture's only clj assemblies under Assets/.
         mechanism    (cond
                        (nil? brought)
-                       (str "no \"" constrainer-tag " brought N already-imported\" line on the "
+                       (str "no \"" constrainer-tag " made N already-imported\" line on the "
                             "upgrade launch. Either it did not run, or the import callback got "
                             "there first -- in which case Unity now dirties Assets/ on a package "
                             "install and Reconcile is dead code")
@@ -316,7 +322,7 @@
                        (str "Reconcile brought " brought " assembl" (if (= 1 brought) "y" "ies")
                             " but the baseline left " (count before)
                             " unconstrained, so something else constrained the rest"))
-        leaked       (field-mismatches {:preloaded-clj "0" :editor-clj-refs "0"} fields)
+        leaked       (field-mismatches {:preloaded-clj "0" :editor-clj-refs "0" :compiler-in-domain "0"} fields)
         ;; Two mechanisms each keep this at 1: Reconcile pre-constrains the
         ;; metas, and the import callback batches its report behind a delayCall.
         ;; A regression in one is invisible until the other goes too.

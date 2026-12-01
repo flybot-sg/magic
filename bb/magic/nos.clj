@@ -6,7 +6,8 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [magic.drift :as drift]
-            [magic.log :as log]))
+            [magic.log :as log]
+            [magic.unity :as unity]))
 
 (def exe "nostrand/bin/Release/net471/NostrandMain.exe")
 
@@ -20,7 +21,9 @@
 (defn nos!
   "Run a Nostrand task from magic-compiler/ with the repo-built binary."
   [task & args]
-  (apply shell {:dir "magic-compiler"} "mono" (str "../" exe) task args))
+  (apply shell {:dir "magic-compiler"
+                :extra-env {"clojure.main.report" "stderr"}}
+         "mono" (str "../" exe) task args))
 
 (defn bootstrap!
   "One bootstrap pass: compile the compiler with whatever compiler is currently
@@ -35,6 +38,16 @@
   (apply nos! "build/bootstrap" args)
   (shell "dotnet build -t:Bootstrap;MagicUnity")
   (drift/record!))
+
+(defn refresh!
+  "Recompile the committed .clj.dll a refresh task owns, re-record the
+   manifest, and give any DLL new to the package its constraint meta. Must run
+   after a `dotnet build`: the host must match the current C#."
+  [task]
+  (drift/touch-dlls!)
+  (nos! (str "refresh/" task))
+  (drift/record!)
+  (unity/write-metas!))
 
 (defn prepl-eval!
   "Send one form to a running prepl server and print the reply maps until :ret."

@@ -1,13 +1,9 @@
 (ns magic.test.load
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.string :as string]
-            [magic.api :as api])
+            [magic.api :as api]
+            [magic.test.common :refer [temp-dir]])
   (:import [System.IO Directory File Path]))
-
-(defn- temp-dir []
-  (let [dir (Path/Combine (Path/GetTempPath) (str "magic-test-load-" (gensym)))]
-    (Directory/CreateDirectory dir)
-    dir))
 
 (defn- write-ns!
   "Write source for namespace sym into dir under the given extension, munging
@@ -29,10 +25,13 @@
   (binding [*load-paths* [dir]]
     (-load (-> (str sym) (.Replace "-" "_") (.Replace "." "/")))))
 
-(defn- root-message [^Exception e]
+(defn- root-cause [^Exception e]
   (if-let [inner (.InnerException e)]
     (recur inner)
-    (.Message e)))
+    e))
+
+(defn- root-message [^Exception e]
+  (.Message (root-cause e)))
 
 (deftest loads-cljr-source
   (let [dir (temp-dir)
@@ -182,3 +181,284 @@
         (is (= 1 @(ns-resolve (find-ns sym) 'a)))
         (is (= 2 @(ns-resolve (find-ns sym) 'b)))
         (finally (Directory/Delete dir true))))))
+
+(defn- eval-thrown [form]
+  (try (api/eval form) nil
+       (catch Exception e e)))
+
+(deftest eval-of-a-form-that-only-throws
+  (doseq [form '[(throw (InvalidOperationException. "boom"))
+                 (let [] (throw (InvalidOperationException. "boom")))
+                 (when true (throw (InvalidOperationException. "boom")))
+                 (if (string? (str))
+                   (throw (InvalidOperationException. "boom"))
+                   (throw (InvalidOperationException. "boom")))
+                 (loop [] (throw (InvalidOperationException. "boom")))
+                 (letfn [(f [] 1)] (throw (InvalidOperationException. "boom")))
+                 (try (throw (InvalidOperationException. "boom")) (finally nil))
+                 (if (string? (str)) (throw (InvalidOperationException. "boom")) 1)]]
+    (testing (pr-str form)
+      (let [e (eval-thrown form)]
+        (is (= InvalidOperationException (type e)))
+        (is (= "boom" (some-> e .Message))))))
+  (testing "a form with a value still returns it, boxed as its own type"
+    (is (= [[Int64 3] [Int32 1] [Double 1.5] [Boolean true] [Char \a] [DateTime (DateTime. 0)]]
+           (map (comp (juxt type identity) api/eval)
+                '[(+ 1 2) (int 1) 1.5 true \a (DateTime. 0)])))
+    (is (= :caught (api/eval '(try (throw (InvalidOperationException. "boom"))
+                                   (catch InvalidOperationException _ :caught))))))
+  (testing "a void call still returns nil"
+    (is (nil? (api/eval '(System.Console/Write ""))))))
+
+(deftest eval-lets-runtime-errors-through
+  (testing "a host exception keeps its type"
+    (is (= ArgumentOutOfRangeException
+           (type (eval-thrown '(clojure.lang.RT/nth [] 3))))))
+  (testing "an ex-info keeps its message and data"
+    (let [e (eval-thrown '(throw (ex-info "boom" {:a 1})))]
+      (is (= [clojure.lang.ExceptionInfo "boom" {:a 1}]
+             [(type e) (some-> e .Message) (ex-data e)]))))
+  (testing "the stack trace keeps the throwing fn's frame"
+    (let [e (eval-thrown '((fn thrower [] (clojure.lang.RT/nth [] 3))))]
+      (is (string/includes? (str (some-> e .StackTrace)) "$thrower")))))
+
+(defn- at-7-3 [form]
+  (with-meta form {:line 7 :column 3}))
+
+(defn- syntax-error-at [line column]
+  {:clojure.error/phase :compile-syntax-check :clojure.error/source "a.clj"
+   :clojure.error/line line :clojure.error/column column})
+
+(defmacro bad-location []
+  (throw (ex-info "bad location" {:file 1 :line "x" :column :y})))
+
+(deftest eval-wraps-compile-errors
+  (binding [*file* "a.clj"]
+    (testing "a form without a location takes the enclosing one"
+      (let [e (with-bindings {clojure.lang.Compiler/LineVar   (int 5)
+                              clojure.lang.Compiler/ColumnVar (int 1)}
+                (eval-thrown 'bar))]
+        (is (= clojure.lang.Compiler+CompilerException (type e)))
+        (is (= (syntax-error-at 5 1) (ex-data e)))
+        (is (= "Unable to resolve symbol: bar" (ex-message (ex-cause e))))))
+    (testing "the form's location"
+      (let [e (eval-thrown (at-7-3 '(if)))]
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (= "Wrong number of args to if, had: 0" (ex-message (ex-cause e))))))
+    (testing "a stdlib CompilerException is rethrown as is, at the form's location"
+      (let [e (eval-thrown (at-7-3 '(defrecord BadFields ["x"])))]
+        (is (= clojure.lang.Compiler+CompilerException (type e)))
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (string/starts-with? (str (ex-message (ex-cause e)))
+                                 "defrecord and deftype fields must be symbols"))
+        (is (string/includes? (str (some-> e .StackTrace)) "$validate-fields"))))
+    (testing "a location in the cause's ex-data of the wrong type gives way to the form's"
+      (let [e (eval-thrown (at-7-3 '(magic.test.load/bad-location)))]
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (= ["bad location" {:file 1 :line "x" :column :y}]
+               [(ex-message (ex-cause e)) (ex-data (ex-cause e))]))))
+    (testing "a do's sub-form without a location of its own takes the do's"
+      (let [e (eval-thrown (at-7-3 '(do 1 bar)))]
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (= "Unable to resolve symbol: bar" (ex-message (ex-cause e))))))
+    (testing "a macro's error, until macroexpansion errors get their own phases"
+      (let [e (eval-thrown (at-7-3 '(let [x])))]
+        (is (= (syntax-error-at 7 3) (ex-data e)))
+        (is (= ArgumentException (type (ex-cause e))))
+        (is (string/starts-with? (str (ex-message (ex-cause e)))
+                                 "let requires an even number of forms"))))))
+
+(deftest load-string-evaluates-every-form
+  (is (= 3 (load-string "(def magic-test-load-string 1) (+ 1 2)")))
+  (is (= 1 @(resolve 'magic-test-load-string)))
+  (testing "an in-ns inside the string does not leak"
+    (let [before *ns*]
+      (load-string "(in-ns 'magic.test.tmp.load-string)")
+      (is (= before *ns*)))))
+
+(defn- dynamic-assemblies []
+  (count (filter #(.IsDynamic ^System.Reflection.Assembly %)
+                 (.GetAssemblies AppDomain/CurrentDomain))))
+
+(deftest load-string-compiles-into-one-assembly
+  (let [before (dynamic-assemblies)]
+    (load-string "(def magic-test-one-a 1) (defn magic-test-one-f [] magic-test-one-a) (magic-test-one-f)")
+    (is (= 1 (- (dynamic-assemblies) before)))))
+
+(deftest load-file-binds-file-to-the-path-as-given
+  (let [dir  (temp-dir)
+        path (str dir "/./loaded.clj")]
+    (try
+      (File/WriteAllText path "(def ignored 1)\n*file*")
+      (testing "not the normalised full path, nor #eval#"
+        (is (= path (load-file path))))
+      (finally (Directory/Delete dir true)))))
+
+(deftest load-file-names-a-missing-file
+  (is (thrown-with-msg? System.IO.FileNotFoundException
+                        #"Cannot find file to load: magic-test-absent\.clj"
+                        (load-file "magic-test-absent.clj"))))
+
+(deftest load-file-reader-conditionals-only-in-cljc
+  (let [dir (temp-dir)]
+    (try
+      (doseq [ext [".cljc" ".clj"]]
+        (File/WriteAllText (Path/Combine dir (str "cond" ext)) "#?(:cljr :a :clj :b)"))
+      (is (= :a (load-file (Path/Combine dir "cond.cljc"))))
+      (is (string/includes? (try (load-file (Path/Combine dir "cond.clj")) nil
+                                 (catch Exception e (root-message e)))
+                            "Conditional read not allowed"))
+      (finally (Directory/Delete dir true)))))
+
+(deftest load-file-reports-the-failing-line
+  (let [dir  (temp-dir)
+        path (Path/Combine dir "fails.clj")]
+    (try
+      (File/WriteAllText path "(def a 1)\n\n(throw (Exception. \"boom\"))")
+      (let [e (try (load-file path) nil
+                   (catch clojure.lang.Compiler+CompilerException e e))]
+        (is (= [Exception "boom"] [(type (ex-cause e)) (ex-message (ex-cause e))]))
+        (is (= {:clojure.error/phase :execution :clojure.error/source path
+                :clojure.error/line 3 :clojure.error/column 1}
+               (ex-data e))))
+      (finally (Directory/Delete dir true)))))
+
+(deftest load-file-reports-a-compile-error-as-compile-syntax-check
+  (let [dir  (temp-dir)
+        path (Path/Combine dir "badif.clj")]
+    (try
+      (File/WriteAllText path "(def a 1)\n\n(def b 2)\n(defn g [] (if))")
+      (let [e (try (load-file path) nil
+                   (catch clojure.lang.Compiler+CompilerException e e))]
+        ;; the analyzer's own location for the if
+        (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source path
+                :clojure.error/line 4 :clojure.error/column 13}
+               (ex-data e)))
+        (is (= "Wrong number of args to if, had: 0" (ex-message (ex-cause e)))))
+      (finally (Directory/Delete dir true)))))
+
+(deftest load-file-reports-a-read-error-as-read-source
+  (let [dir  (temp-dir)
+        path (Path/Combine dir "unreadable.clj")]
+    (try
+      (File/WriteAllText path "(def a 1)\n(def b")
+      (let [e (try (load-file path) nil
+                   (catch clojure.lang.Compiler+CompilerException e e))]
+        (is (= {:clojure.error/phase :read-source :clojure.error/source path
+                :clojure.error/line 2 :clojure.error/column 7}
+               (ex-data e))))
+      (finally (Directory/Delete dir true)))))
+
+(deftest a-source-file-set!s-unchecked-math-for-itself
+  (testing "compiled, as the bootstrap compiles one unit after another"
+    (let [dir (temp-dir)
+          root-sym (symbol (str "magic.test.tmp.rootmath" (gensym)))
+          reader-sym (symbol (str "magic.test.tmp.readmath" (gensym)))
+          readers *data-readers*]
+      (try
+        (write-ns! dir root-sym ".clj"
+                   (str "(ns " root-sym ")(set! *unchecked-math* true)"
+                        "(set! *data-readers* {'magic.test/tag identity})"))
+        (write-ns! dir reader-sym ".clj"
+                   (str "(ns " reader-sym ")(def seen [*unchecked-math* *data-readers*])"))
+        (binding [*load-paths* [dir] *compile-path* dir *compile-files* true]
+          (api/compile-namespace root-sym {:suppress-print-forms true})
+          (api/compile-namespace reader-sym {:suppress-print-forms true}))
+        (is (= [false readers] @(ns-resolve (find-ns reader-sym) 'seen)))
+        (is (= [false readers] [*unchecked-math* *data-readers*]))
+        (finally (Directory/Delete dir true))))))
+
+(defn compile-units!
+  [dir syms]
+  (binding [*load-paths* [dir] *compile-path* dir *compile-files* true]
+    (doseq [sym syms]
+      (api/compile-namespace sym {:suppress-print-forms true}))))
+
+(deftest units-of-one-namespace-eval-within-one-load
+  (testing "as core_print and core_proxy, compiled by one build script"
+    (let [dir (temp-dir)
+          ns-sym (symbol (str "magic.test.tmp.evalns" (gensym)))
+          part-syms (repeatedly 2 #(symbol (str "magic.test.tmp.evalpart" (gensym))))]
+      (try
+        (write-ns! dir ns-sym ".clj" (str "(ns " ns-sym ")"))
+        (doseq [[part-sym v] (map vector part-syms '[x y])]
+          (write-ns! dir part-sym ".clj"
+                     (str "(in-ns '" ns-sym ")(def " v " (eval '(+ 1 2)))")))
+        (load-string (pr-str `(compile-units! ~dir (quote ~(cons ns-sym part-syms)))))
+        (is (= [3 3] [@(ns-resolve ns-sym 'x) @(ns-resolve ns-sym 'y)]))
+        (finally (Directory/Delete dir true))))))
+
+(deftest compile-file-runs-a-top-level-void-call
+  (let [dir (temp-dir)
+        sym (symbol (str "magic.test.tmp.voidcall" (gensym)))]
+    (try
+      (write-ns! dir sym ".clj"
+                 (str "(ns " sym ")\n(def calls (System.Collections.ArrayList.))\n"
+                      "(.Insert ^System.Collections.ArrayList calls 0 :called)"))
+      (compile-units! dir [sym])
+      (is (= [:called] (vec @(ns-resolve sym 'calls))))
+      (finally (Directory/Delete dir true)))))
+
+(defn- relative-to
+  [dir path]
+  (subs path (inc (count dir))))
+
+(defn- unit-compile-error
+  "Compile a unit of source after its ns form: [path relative-path e] of the
+   CompilerException e it throws."
+  [source]
+  (let [dir  (temp-dir)
+        sym  (symbol (str "magic.test.tmp.unit" (gensym)))
+        path (write-ns! dir sym ".clj" (str "(ns " sym ")\n" source))]
+    (try
+      (binding [*load-paths* [dir] *compile-path* dir *compile-files* true]
+        (api/compile-namespace sym {:suppress-print-forms true}))
+      nil
+      (catch clojure.lang.Compiler+CompilerException e [path (relative-to dir path) e])
+      (finally (Directory/Delete dir true)))))
+
+(deftest compile-file-reports-where-a-unit-failed
+  (let [[path _ e] (unit-compile-error "(def a 1)\n(throw (Exception. \"boom\"))")]
+    (is (= {:clojure.error/phase :execution :clojure.error/source path
+            :clojure.error/line 3 :clojure.error/column 2}
+           (ex-data e)))
+    ;; compile-file runs the form's void method through an Action, not eval's Func
+    (is (= [Exception "boom"] [(type (ex-cause e)) (ex-message (ex-cause e))])))
+  ;; a compile error takes compile-file's *file*, relative to the load path
+  (let [[_ source e] (unit-compile-error "(def a 1)\n(defn f [] (undefined-sym 1))")]
+    (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source source
+            :clojure.error/line 3 :clojure.error/column 2}
+           (ex-data e)))
+    (is (= "Unable to resolve symbol: undefined-sym" (ex-message (ex-cause e))))))
+
+(deftest compile-file-reports-where-a-required-unit-failed
+  (let [dir      (temp-dir)
+        root-sym (symbol (str "magic.test.tmp.requiring" (gensym)))
+        dep-sym  (symbol (str "magic.test.tmp.failing" (gensym)))
+        dep-path (write-ns! dir dep-sym ".clj" (str "(ns " dep-sym ")\n(undefined-sym 1)"))]
+    (try
+      (write-ns! dir root-sym ".clj" (str "(ns " root-sym " (:require " dep-sym "))"))
+      (let [e (try (binding [*load-paths* [dir] *compile-path* dir]
+                     (compile root-sym))
+                   nil
+                   (catch clojure.lang.Compiler+CompilerException e e))]
+        (is (= {:clojure.error/phase :compile-syntax-check :clojure.error/source (relative-to dir dep-path)
+                :clojure.error/line 2 :clojure.error/column 2}
+               (ex-data e))))
+      (finally (Directory/Delete dir true)))))
+
+(deftest nested-load-reports-the-innermost-file
+  (let [dir   (temp-dir)
+        inner (symbol (str "magic.test.tmp.inner" (gensym)))
+        outer (symbol (str "magic.test.tmp.outer" (gensym)))]
+    (try
+      (let [inner-path (write-ns! dir inner ".clj"
+                                  (str "(ns " inner ")\n\n(def ok 1)\n(clojure.lang.RT/nth [] 3)\n"))
+            _          (write-ns! dir outer ".clj" (str "(ns " outer ")\n(require '" inner ")\n"))
+            e          (try (load-in dir outer) nil
+                            (catch Exception e e))]
+        (is (= clojure.lang.Compiler+CompilerException (type e)))
+        (is (= [:execution inner-path 4]
+               (map (ex-data e) [:clojure.error/phase :clojure.error/source :clojure.error/line])))
+        (is (= ArgumentOutOfRangeException (type (ex-cause e)))))
+      (finally (Directory/Delete dir true)))))

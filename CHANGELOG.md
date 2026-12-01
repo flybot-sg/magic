@@ -1,5 +1,63 @@
 # Changelog
 
+## v0.14.0 - 2026-12-01
+
+**The Unity Editor hot-reloads saved Clojure on MAGIC, the same compiler as the player.** Set the Editor runtime to MAGIC in Project Settings > MAGIC and run `nos build :dev` once. A save then re-evaluates the file with no restart. ClojureCLR stays in the package as the fallback until the next release.
+
+**`load-file`, `load-string` and `clojure.main` scripts run, and errors report as on JVM Clojure.** `eval` throws a form's own exception. A compile error is a `CompilerException` with its file, line and phase. A reload compiles a file into one assembly, so later compiles no longer slow down. Hosts and tools meet several breaking changes: the compiler hook vars, `RT.Initialize`, `CodeLoadOrder`, `nos`'s command line and the `nostrand.deps` namespaces.
+
+### Compiler
+- A `loop` whose `recur` widens a binding whose init contains `fn`, `for` or `lazy-seq` now compiles to a DLL - [#179](https://github.com/flybot-sg/magic/issues/179).
+- `eval` of a form that can only throw, such as `(throw ...)`, throws its exception instead of failing with `DefineMethod` - [#195](https://github.com/flybot-sg/magic/issues/195).
+- A top-level macro that expands to `do` compiles and runs each form in turn, as on JVM Clojure - [#194](https://github.com/flybot-sg/magic/issues/194).
+- **Breaking:** `magic.api/compile-namespace` and `compile-file` always write a DLL, and the `:write-files` option is gone - [#239](https://github.com/flybot-sg/magic/issues/239).
+- A source file's `set!` of `*unchecked-math*`, `*warn-on-reflection*` or `*data-readers*` ends with that file instead of leaking into every file loaded or compiled after it - [#238](https://github.com/flybot-sg/magic/issues/238).
+- `compile` and `nos build` report the file and line of an error, as `require` does - [#241](https://github.com/flybot-sg/magic/issues/241).
+- `compile` reads `#=` under `*read-eval*` false, as `require` does - [#241](https://github.com/flybot-sg/magic/issues/241).
+- `(load "part-one")` compiles to the DLL `load` looks for, so the part loads without its source - [#241](https://github.com/flybot-sg/magic/issues/241).
+- **Breaking:** `eval` throws a form's runtime error as is, and reports a compile error as a located `:compile-syntax-check` `CompilerException` caused by the original; `require` and `load-file` make a runtime error their `:execution` error's cause. Before, these were a `TargetInvocationException` and a `ClojureException` - [#199](https://github.com/flybot-sg/magic/issues/199).
+- A namespace whose top-level form calls a `void` method compiles to a DLL - [#199](https://github.com/flybot-sg/magic/issues/199).
+
+### Runtime
+- `CompilerException` carries its phase and location in `ex-data`, so `ex-triage` reports a syntax error, and an error in a file that `require` loads throws one too - [#197](https://github.com/flybot-sg/magic/issues/197), [#239](https://github.com/flybot-sg/magic/issues/239).
+- `load-file`, `load-string`, `load-reader` and `clojure.main` scripts now run - [#192](https://github.com/flybot-sg/magic/issues/192).
+- `load-file`, `load-string` and a hot reload compile a file into one assembly instead of one per top-level form, so compiles no longer slow down as reloads add up. Over 200 reloads of one file, a reload used to slow from 125 ms to 306 ms, and now takes a flat 105 ms - [#239](https://github.com/flybot-sg/magic/issues/239).
+- `*file*` in a loaded file holds its path instead of `#eval#` - [#192](https://github.com/flybot-sg/magic/issues/192).
+- `clojure.main` reports an uncaught error and exits 1, instead of crashing Mono - [#192](https://github.com/flybot-sg/magic/issues/192).
+- **Breaking:** Recompiling `clojure.core` in a running process no longer disconnects the compiler. A host sets `clojure.lang.Compiler/Backend` instead of binding `*eval-form-fn*` and the other compiler hook vars, which are gone - [#186](https://github.com/flybot-sg/magic/issues/186).
+- `nos` loads `user.cljr` and `user.cljc` at startup, like ClojureCLR - [#208](https://github.com/flybot-sg/magic/issues/208).
+- **Breaking:** `RT.Initialize` takes no flags, only bootstraps, and throws when `clojure.core` is not loaded. A new `RT.Init()`, as on ClojureCLR, runs the rest once the host's load path is set: the `user` namespace and `user.clj` - [#215](https://github.com/flybot-sg/magic/issues/215).
+- **Breaking:** `RuntimeBootstrapFlag.CodeLoadOrder` is replaced by ClojureCLR's `DisableFileLoad`. Namespaces load in ClojureCLR's order: the newer of a namespace's DLL and source on the load path, then an assembly already loaded - [#233](https://github.com/flybot-sg/magic/issues/233).
+
+### Stdlib
+- `root-cause`, and so `(pst)`, skips a `CompilerException` from `NO_SOURCE_FILE`, as on the JVM - [#197](https://github.com/flybot-sg/magic/issues/197).
+
+### Nostrand
+- `nos` ships its own namespaces as committed `.clj.dll` instead of compiling them in memory at every startup, so a short invocation starts roughly twice as fast. `bb build-runtime` recompiles them - [#183](https://github.com/flybot-sg/magic/issues/183).
+- **Breaking:** The terminal tasks such as `repl` move from `nostrand.tasks` to a new `nostrand.cli`; unqualified names such as `nos repl` resolve as before - [#185](https://github.com/flybot-sg/magic/issues/185).
+- `*load-paths*` holds each root once, and `set-load-path` drops roots it no longer names - [#182](https://github.com/flybot-sg/magic/issues/182).
+- **Breaking:** Load-path and assembly roots pin to the directory they were added from, and `establish-project` takes the project root explicitly instead of reading the process directory; it owns both searches, so a second call switches projects rather than searching the first one first - [#187](https://github.com/flybot-sg/magic/issues/187).
+- **Breaking:** `nos` runs its command line through `clojure.main`, as `clj -X` does: a failed task exits 1, tasks run in `user`, a bare task name no longer falls back to `clojure.core` (`nos println hi` exits 1), and `nos script.clj` no longer calls `-main` (`nos -m my.ns` does) - [#192](https://github.com/flybot-sg/magic/issues/192).
+- **Breaking:** `nostrand.deps.basis`, `git` and `submodules` are renamed `magic.deps.*`, and `nostrand.deps.shell` is deleted - [#218](https://github.com/flybot-sg/magic/issues/218), [#221](https://github.com/flybot-sg/magic/issues/221).
+- **Breaking:** `nos cli-repl` is removed; `nos repl` runs the same REPL after printing the version - [#218](https://github.com/flybot-sg/magic/issues/218).
+- **Breaking:** `nostrand.tasks/production-flags` moves to `magic.deps.magic-edn` and `test-flags` is removed. Flags are keyed by symbol, not var, there and in the tasks' `:flags` - [#227](https://github.com/flybot-sg/magic/issues/227).
+- `nos build :dev` builds the project's namespaces with direct linking and strongly-typed invokes off, so callers see a redefined fn, into `magic.edn`'s `:dev :out` - [#227](https://github.com/flybot-sg/magic/issues/227).
+- A task in a dashed namespace runs, so `nos dotnet-tasks/build` finds `dotnet_tasks.clj` - [nasser/nostrand#33](https://github.com/nasser/nostrand/issues/33).
+
+### Unity
+- The package ships the MAGIC compiler and the `magic.deps` namespaces under `Editor/Compiler/`, Editor-only and loaded under `MAGIC_RUNTIME_IN_EDITOR` - [#202](https://github.com/flybot-sg/magic/issues/202).
+- On the ClojureCLR Editor, `Magic.Unity.Clojure` runs ClojureCLR's full init, so `user.clj` loads and socket servers start - [#213](https://github.com/flybot-sg/magic/issues/213).
+- On a MAGIC Editor, `Magic.Unity.Clojure` boots with the MAGIC compiler, so `eval` and loading a `.clj` work, and runs `RT.Init()`, as on the ClojureCLR Editor - [#215](https://github.com/flybot-sg/magic/issues/215).
+- The ClojureCLR Editor loads namespaces from the source roots listed in a project's `reload.edn`, which `Magic.Unity.Clojure.SourceRoots` exposes for `ClojureReloader` to watch - [#217](https://github.com/flybot-sg/magic/issues/217).
+- A MAGIC Editor puts the source paths of the project's deps file on `*load-paths*`, resolved as `nos` resolves them, and exposes them as `Magic.Unity.Clojure.SourceRoots` - [#217](https://github.com/flybot-sg/magic/issues/217).
+- **Breaking:** A MAGIC Editor compiles a consumer's namespaces from the deps file's source paths instead of loading the DLLs `nos build` wrote under `Assets/`, which now load only in players - [#228](https://github.com/flybot-sg/magic/issues/228).
+- A MAGIC Editor loads the project's namespaces from `nos build :dev`'s output, compiling from source only those whose source is newer, and compiles with the dev build's flags - [#232](https://github.com/flybot-sg/magic/issues/232).
+- `ClojureReloader` hot-reloads in a MAGIC Editor too - [#236](https://github.com/flybot-sg/magic/issues/236).
+- **Breaking:** `Magic.Unity.Clojure.GetVar` is renamed `Var`, and `GetVar<T>` is renamed `Deref<T>`, since it returns the var's value - [#213](https://github.com/flybot-sg/magic/issues/213).
+
+### Tooling
+- Every C# assembly carries the full commit SHA that the SDK's SourceLink stamps into `InformationalVersion`, so `nos version` reports `0.14.0+<sha>`. The csprojs no longer run `git describe` themselves, which ends the `+v0.11.0-0-g<hash>` form a tag checkout stamped since [#75](https://github.com/flybot-sg/magic/issues/75).
+
 ## v0.13.0 - 2026-09-09
 
 **`nos build` copies a library's C# assemblies into the build output**, so shipping a compiled assembly to Unity takes no hand-written `File/Copy`, and Unity imports the plugin once instead of on every build. **Saving a `.clj`, `.cljc` or `.cljr` re-evaluates it in the ClojureCLR Editor**, on the one save rather than the third.

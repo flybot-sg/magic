@@ -19,9 +19,22 @@ Add to `Packages/manifest.json`, pinned to a tag from the [releases page](https:
 `Magic.Unity.Clojure` static class, available on all platforms. Nothing calls these for you; a `MonoBehaviour` of yours has to. See [step 5 of the guide](https://github.com/flybot-sg/magic/blob/main/docs/unity-integration.md#steps).
 
 - `void Require(string ns)` - load a Clojure namespace. Must be called before looking up vars in that namespace.
-- `clojure.lang.Var GetVar(string ns, string name)` - look up a Clojure var. Dereference with `deref` or invoke with `invoke`.
-- `T GetVar<T>(string ns, string name)` - typed variant.
-- `void Boot()` - initialize the Clojure runtime. Called automatically by the other methods; rarely needed directly.
+- `clojure.lang.Var Var(string ns, string name)` - look up a Clojure var. Dereference with `deref` or invoke with `invoke`.
+- `T Deref<T>(string ns, string name)` - deref the var once and cast its value, e.g. to a `Magic.Function` type to invoke a type-hinted fn without boxing.
+- `void Boot()` - initialize the Clojure runtime. Called automatically by the other methods; needed only before using `clojure.lang` directly.
+- `IReadOnlyList<string> SourceRoots` - the absolute source roots the Editor loads namespaces from (see [Source roots](#source-roots)). Empty in a player.
+
+## Source roots
+
+The ClojureCLR Editor compiles your Clojure from source, so it has to find your namespaces' files. List their roots in `reload.edn`, with paths relative to that file. It is read from the project root, or else from the one top-level directory that has it:
+
+```clojure
+{:source-roots ["src" "libs/some-lib/src"]}
+```
+
+At boot, `Magic.Unity.Clojure` appends the roots that exist to `CLOJURE_LOAD_PATH`, after any entries already there, so `user.clj` in a root loads too. Each root's layout must match the namespaces (`foo.bar` → `<root>/foo/bar.cljc`) and hold no compiled `.clj.dll`, which ClojureCLR loads in place of a source that is not newer. Without the file nothing is added; a malformed file, or one in several top-level directories, logs an error and boots without roots.
+
+A MAGIC Editor ignores `reload.edn` and takes the source paths of the project's `deps.edn` (or `deps-clr.edn`), resolved as `nos` resolves them, `:nos/aliases` and `:nos/submodule-paths` included. At boot, `Magic.Unity.Clojure` puts the ones that exist ahead of `*load-paths*`; a deps file that fails to resolve logs an error and boots without roots. The Editor loads none of the `.clj.dll` that `nos build` wrote, which are for players only. It loads `nos build :dev`'s output instead, from `magic.edn`'s `:dev :out`, taking each namespace's DLL unless its source is newer, and compiles the rest from these paths with the dev build's flags. Without that folder every namespace compiles from source.
 
 ## Editor API
 
@@ -30,9 +43,9 @@ Add to `Packages/manifest.json`, pinned to a tag from the [releases page](https:
 - `bool IsMagicEnabled()` - whether the Editor's Clojure runtime is MAGIC.
 - `void UseMagic()` / `void UseClojureCLR()` - set it, on the active build target. It triggers a recompilation, so the switch takes effect on the next Unity invocation.
 
-`Magic.Unity.ClojureReloader` class, in the Editor-only assembly `Magic.Unity.Editor.Reload`, which exists only while the Editor runs ClojureCLR (`MAGIC_RUNTIME_IN_EDITOR` unset). Wrap code that uses it in `#if UNITY_EDITOR && !MAGIC_RUNTIME_IN_EDITOR`.
+`Magic.Unity.ClojureReloader` class, in the Editor-only assembly `Magic.Unity.Editor.Reload`, which exists in both Editor runtimes. Wrap code that uses it in `#if UNITY_EDITOR`.
 
-- `ClojureReloader(IEnumerable<string> roots, Action<string> logger, Action<string> onChanged = null)` - watch the given directories recursively for `.clj`/`.cljc`/`.cljr` saves; typically the directories you put on `CLOJURE_LOAD_PATH`.
+- `ClojureReloader(IEnumerable<string> roots, Action<string> logger, Action<string> onChanged = null)` - watch the given directories recursively for `.clj`/`.cljc`/`.cljr` saves; typically `Clojure.SourceRoots`.
 - `void Poll()` - call it on each tick of one thread, normally the main thread. It evaluates each source file that has settled.
 - `void Dispose()` - stop watching.
 

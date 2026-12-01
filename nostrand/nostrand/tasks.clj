@@ -4,102 +4,26 @@
  nostrand.tasks
   (:refer-clojure :exclude [test])
   (:import
-   [Nostrand Nostrand]
    [System.IO Directory File Path]
-   [System.Security.Cryptography MD5]
-   [System.Threading Thread ThreadStart]
-   [System.Reflection AssemblyInformationalVersionAttribute])
-  (:require [nostrand.repl :as repl]
-            [nostrand.core :as nos]
+   [System.Security.Cryptography MD5])
+  (:require [nostrand.core :as nos]
             [nostrand.deps.nuget :as nuget]
-            [nostrand.deps.basis :as basis]
-            [nostrand.deps.submodules :as submodules]
-            [magic.flags :as mflags]
-            [clojure.edn :as edn]
+            [magic.deps.basis :as basis]
+            [magic.deps.magic-edn :as magic-edn]
+            [magic.deps.submodules :as submodules]
             [clojure.spec.alpha :as s]
             [clojure.string :as string]
             [clojure.pprint :as pprint]
-            [clojure.core.server :as clj-server]
-            [clojure.test :as ct]
-            clojure.repl))
-
-(defn- msg
-  ([header body]
-   (Nostrand.Terminal/Message header body))
-  ([header body color]
-   (Nostrand.Terminal/Message header body color)))
-
-(defn version []
-  (msg "Nostrand" (Nostrand/Version) ConsoleColor/Cyan)
-  (msg "Clojure.Runtime" (Nostrand/ClojureRuntimeVersion) ConsoleColor/Cyan)
-  (msg "Magic.Runtime" (Nostrand/MagicRuntimeVersion) ConsoleColor/Cyan)
-  (msg "Clojure" (clojure-version) ConsoleColor/Cyan)
-  (msg "Runtime" (str (Environment/get_Version)
-                      " (" (Environment/get_OSVersion) ")")
-       ConsoleColor/DarkGray))
-
-(defn where
-  "Print the directory the running host loaded Clojure.dll from, as bare
-  stdout for shell capture. With a file name, print that file's full path.
-  Usage: nos where                  ; the runtime assemblies dir
-         nos where Clojure.dll      ; full path of one assembly"
-  ([] (println (-> (.Assembly clojure.lang.RT) .Location Path/GetDirectoryName)))
-  ([file] (println (Path/Combine (-> (.Assembly clojure.lang.RT) .Location Path/GetDirectoryName)
-                                 (str file)))))
-
-(defn cli-repl
-  ([] (cli-repl nil))
-  ([args]
-   (repl/cli args)))
-
-(defn socket-repl [args]
-  (repl/socket args))
-
-(defn repl
-  ([]
-   (version)
-   #_(repl/repl 11217)
-   (cli-repl))
-  ([port]
-   (version)
-   #_(repl/repl port)
-   (cli-repl)))
-
-(defn tasks []
-  (let [ns-syms
-        (->> (Directory/GetFiles "." "*.clj")
-             (map #(-> %
-                       (string/replace "./" "")
-                       (string/replace ".clj" "")
-                       symbol)))]
-    (doseq [s ns-syms]
-      (require s)
-      (let [fns (->> s
-                     find-ns
-                     ns-publics
-                     vals)]
-        (doseq [f fns]
-          ((var clojure.repl/print-doc) (meta f)))))))
-
-(defn clojure-socket-repl [args]
-  (print "Starting Clojure socket repl...")
-  (let [opts (merge
-              {:accept `clj-server/repl
-               :name "Clojure socket repl"}
-              args)]
-    (clj-server/start-server opts)
-    (println "done ")
-    (println "Started socket repl with Options: " opts)
-    (repl)))
+            [clojure.test :as ct]))
 
 (defn print-basis
-  "Resolve ./deps.edn with the given alias keywords and pretty-print the
-  basis (paths + resolved libs) without compiling. Clones git deps into
-  the cache as a side effect.
+  "Resolve the project deps file with the given alias keywords and
+  pretty-print the basis without compiling. Clones git deps into the cache
+  as a side effect.
   Usage: nos print-basis            ; base :deps only
          nos print-basis :clr :test ; with aliases"
   [& aliases]
-  (let [{:keys [paths libs classpath-paths]} (basis/create-basis (basis/project-deps-file) (vec aliases))]
+  (let [{:keys [paths libs classpath-paths]} (basis/create-basis (nos/project-deps-file) (vec aliases))]
     (pprint/pprint
      {:aliases         (vec aliases)
       :paths           paths
@@ -125,7 +49,8 @@
   ([root-prefix]
    (if (File/Exists ".gitmodules")
      (pprint/pprint
-      {:paths (submodules/submodule-paths (slurp ".gitmodules")
+      {:paths (submodules/submodule-paths (Directory/GetCurrentDirectory)
+                                          (slurp ".gitmodules")
                                           (when root-prefix (str root-prefix)))})
      (println "No .gitmodules in" (Directory/GetCurrentDirectory)))))
 
@@ -139,25 +64,6 @@
     (nuget/pack-and-push-nuget git-host-type
                                :with-build? with-build?
                                :configuration configuration)))
-
-(def production-flags
-  "The compilation flags shipped MAGIC projects build under, as a var->value
-  map ready for `clojure.core/with-bindings` or the `:flags` option of
-  `compile-project` / `run-clojure-tests`. A plain map, so a task that needs
-  to deviate assoc's onto it or passes its own (see `test-flags`). Shared so
-  consumer dotnet.clj tasks do not each restate the set."
-  {#'*unchecked-math*                false
-   #'*warn-on-reflection*            true
-   #'mflags/*strongly-typed-invokes* true
-   #'mflags/*direct-linking*         true
-   #'mflags/*elide-meta*             false})
-
-(def test-flags
-  "production-flags with direct-linking and strongly-typed-invokes off, so
-  with-redefs can rebind calls in tests."
-  (assoc production-flags
-         #'mflags/*direct-linking*         false
-         #'mflags/*strongly-typed-invokes* false))
 
 (defn- file-namespace
   "The namespace a Clojure source file declares, or nil if its first form is
@@ -189,7 +95,7 @@
   compile or test instead of hand-listing it. Read-only; does not touch the
   load path.
       (tasks/project-namespaces [:test])"
-  ([aliases] (project-namespaces (basis/project-deps-file) aliases))
+  ([aliases] (project-namespaces (nos/project-deps-file) aliases))
   ([deps-file aliases]
    (paths-namespaces (:paths (basis/create-basis deps-file (vec aliases))))))
 
@@ -200,7 +106,7 @@
   namespaces from either source (e.g. test-dir tooling that must not load)."
   [namespaces aliases exclude basis]
   (->> (or namespaces
-           (paths-namespaces (:paths (or basis (basis/create-basis (basis/project-deps-file) (vec aliases))))))
+           (paths-namespaces (:paths (or basis (basis/create-basis (nos/project-deps-file) (vec aliases))))))
        (remove (set exclude))))
 
 (def ^:private clj-assembly-suffixes [".clj.dll" ".cljc.dll" ".cljr.dll"])
@@ -270,14 +176,15 @@
                  you delete it; the build names it rather than deleting it
     :clean?      wipe :out first (default false; for Unity dirs that must not
                  carry stale DLLs)
-    :flags       var->value binding map (default `production-flags`)
+    :flags       fully-qualified symbol -> value, as in magic.edn (default
+                 `magic-edn/production-flags`)
   Drop-in for a consumer's `nos dotnet/build`:
       (defn build [] (tasks/compile-project :aliases [:clr]))"
   [& {:keys [namespaces exclude aliases out csharp-out clean? flags]
-      :or   {out "build" clean? false flags production-flags}}]
-  (let [basis (when (seq aliases) (nos/establish-deps-edn (basis/project-deps-file) aliases))
+      :or   {out "build" clean? false flags magic-edn/production-flags}}]
+  (let [basis (when (seq aliases) (nos/establish-deps-edn (nos/project-deps-file) aliases))
         nses  (task-namespaces namespaces aliases exclude basis)]
-    (with-bindings (assoc flags #'*compile-path* out)
+    (with-bindings (assoc (magic-edn/resolve-flags flags) #'*compile-path* out)
       (println "Compiling into DLL dir:" *compile-path*)
       (when (and clean? (System.IO.Directory/Exists *compile-path*))
         (System.IO.Directory/Delete *compile-path* true))
@@ -307,17 +214,18 @@
                  where a namespace-level `:exclude` would drop good tests too.
     :aliases     deps.edn aliases to activate, e.g. [:clr :test] (so the test
                  source paths land on the load path before `require`)
-    :flags       var->value binding map (default `production-flags`)
+    :flags       fully-qualified symbol -> value, as in magic.edn (default
+                 `magic-edn/production-flags`)
     :exit?       `Environment/Exit 1` on any failure/error so CI can chain
                  (default true)
   Returns the clojure.test summary map.
   Drop-in for a consumer's `nos dotnet/run-tests`:
       (defn run-tests [] (tasks/run-clojure-tests :aliases [:clr :test]))"
   [& {:keys [namespaces exclude re aliases flags exit? exclude-vars]
-      :or   {flags production-flags exit? true}}]
-  (let [basis (when (seq aliases) (nos/establish-deps-edn (basis/project-deps-file) aliases))
+      :or   {flags magic-edn/production-flags exit? true}}]
+  (let [basis (when (seq aliases) (nos/establish-deps-edn (nos/project-deps-file) aliases))
         nses  (task-namespaces namespaces aliases exclude basis)]
-    (with-bindings flags
+    (with-bindings (magic-edn/resolve-flags flags)
       (doseq [ns nses]
         (require ns))
       (doseq [v exclude-vars]
@@ -343,54 +251,33 @@
 (s/def ::exclude-vars (s/coll-of qualified-symbol? :kind vector?))
 
 (s/def ::build (s/keys :opt-un [::aliases ::namespaces ::exclude ::out ::csharp-out ::clean? ::flags]))
+(s/def ::dev   (s/map-of #{:out} ::out))
 (s/def ::test  (s/keys :opt-un [::aliases ::namespaces ::exclude ::re ::flags ::exclude-vars]))
-(s/def ::magic-edn (s/keys :opt-un [::build ::test]))
+(s/def ::magic-edn (s/keys :opt-un [::build ::dev ::test]))
 
-(defn- read-magic-edn
-  "The project's magic.edn as a map, or nil when the file is absent. Throws a
-  spec explanation when the file is present but does not conform."
+(defn- validated-magic-edn
   []
-  (when (File/Exists "magic.edn")
-    (let [config (edn/read-string (slurp "magic.edn"))]
-      (when-not (s/valid? ::magic-edn config)
-        (throw (ex-info (str "Invalid magic.edn:\n" (s/explain-str ::magic-edn config))
-                        {:config config})))
-      config)))
-
-(defn- resolve-flags
-  "Fold a {fully-qualified-symbol value} flag map over `base`, resolving each
-  symbol to its var (its namespace is required first)."
-  [base flags]
-  (reduce-kv (fn [m sym v]
-               (require (symbol (namespace sym)))
-               (assoc m (resolve sym) v))
-             base
-             flags))
+  (when-let [config (magic-edn/read-config (nos/project-root))]
+    (when-not (s/valid? ::magic-edn config)
+      (throw (ex-info (str "Invalid magic.edn:\n" (s/explain-str ::magic-edn config))
+                      {:config config})))
+    config))
 
 (defn build
-  "Compile the project under MAGIC, per magic.edn :build. Run as `nos build`."
-  []
-  (let [{:keys [aliases namespaces exclude out csharp-out clean? flags]
-         :or   {out "build" clean? true}}
-        (:build (read-magic-edn))]
-    (compile-project :aliases    (vec aliases)
-                     :namespaces namespaces
-                     :exclude    exclude
-                     :out        out
-                     :csharp-out csharp-out
-                     :clean?     clean?
-                     :flags      (resolve-flags production-flags flags))))
+  "Compile the project under MAGIC, per magic.edn. `nos build` builds :build;
+  `nos build :dev` builds the same namespaces, redefinable, into :dev's :out."
+  ([] (build :build))
+  ([profile]
+   (when-not (#{:build :dev} profile)
+     (throw (ex-info (str "Unknown build profile " (pr-str profile)
+                          ", expected :build or :dev")
+                     {:profile profile})))
+   (apply compile-project (mapcat identity (magic-edn/options (validated-magic-edn) profile)))))
 
 (defn test
   "Run the project's clojure.test suites under MAGIC, per magic.edn :test.
   Run as `nos test`."
   []
-  (let [{:keys [aliases namespaces exclude re flags exclude-vars]
-         :or   {aliases [:test]}}
-        (:test (read-magic-edn))]
-    (run-clojure-tests :aliases      (vec aliases)
-                       :namespaces   namespaces
-                       :exclude      exclude
-                       :re           (some-> re re-pattern)
-                       :exclude-vars exclude-vars
-                       :flags        (resolve-flags test-flags flags))))
+  (apply run-clojure-tests
+         (mapcat identity (update (magic-edn/options (validated-magic-edn) :test)
+                                  :re #(some-> % re-pattern)))))

@@ -1,6 +1,5 @@
 (ns magic.test.reify
-  (:require [clojure.test :refer [deftest]]
-            [magic.api :as m])
+  (:require [clojure.test :refer [deftest]])
   (:use magic.test.common))
 
 (deftest direct-interop
@@ -14,8 +13,7 @@
    (let [p (reify clojure.lang.Counted
              (count [_] (int 8))
              (GetHashCode [self] (.count self)))]
-     (+ (.count p) (.GetHashCode p)))
-   ))
+     (+ (.count p) (.GetHashCode p)))))
 
 (deftest closures
   (cljclr=magic
@@ -96,7 +94,5 @@
 
 (deftest rejects-non-object-class
   (clojure.test/is
-   (thrown-with-msg?
-    System.Exception
-    #"reify only supports interfaces or System.Object"
-    (m/eval '(reify System.IO.MemoryStream (ToString [_] "x"))))))
+   (= "reify only supports interfaces or System.Object as parent types, got System.IO.MemoryStream"
+      (compile-error-cause '(reify System.IO.MemoryStream (ToString [_] "x"))))))

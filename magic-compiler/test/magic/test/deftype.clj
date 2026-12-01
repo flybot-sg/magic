@@ -1,6 +1,7 @@
 (ns magic.test.deftype
   (:require [clojure.test :refer [deftest is]]
-            [magic.api :as m]))
+            [magic.api :as m]
+            [magic.test.common :refer [compile-error-cause]]))
 
 (deftest inherited-slot-covered-by-one-method
   ;; Counted, IPersistentCollection and IPersistentMap each declare int count().
@@ -36,12 +37,11 @@
                              count))))))
 
 (deftest unhinted-overload-names-the-return-types
-  (is (thrown-with-msg?
-       clojure.lang.ClojureException #"Overloaded on return type"
-       (m/eval '(deftype AmbiguousBox [m]
-                  clojure.lang.IPersistentMap
-                  (cons [this _] this)
-                  (seq [_] (seq m)))))))
+  (is (re-find #"^Overloaded on return type .*, hint the return type of method cons$"
+               (compile-error-cause '(deftype AmbiguousBox [m]
+                                       clojure.lang.IPersistentMap
+                                       (cons [this _] this)
+                                       (seq [_] (seq m)))))))
 
 (deftest interface-qualified-name-binds-its-own-slot
   ;; The form defrecord expands to.
@@ -86,8 +86,7 @@
 (deftest unknown-method-reports-a-plain-miss
   ;; A name no interface declares is not an overload, so it keeps the generic
   ;; message rather than the return type hint one.
-  (is (thrown-with-msg?
-       clojure.lang.ClojureException #"No match binding method"
-       (m/eval '(deftype Absent []
-                  clojure.lang.Counted
-                  (nonexistent [_] 1))))))
+  (is (= "No match binding method nonexistent"
+         (compile-error-cause '(deftype Absent []
+                                 clojure.lang.Counted
+                                 (nonexistent [_] 1))))))

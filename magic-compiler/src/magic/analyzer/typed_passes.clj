@@ -94,15 +94,14 @@
        (magic/stable-method-key method)))
 
 (defn unmatched-method-message
-  "A return type overload is the one miss a hint resolves, so name the choices.
-   present-error appends the method name, so the text has to end where it goes."
-  [by-signature]
+  "A return type overload is the one miss a hint resolves, so name the choices."
+  [by-signature name]
   (if (and (next by-signature)
            (apply = (map second (keys by-signature))))
     (str "Overloaded on return type ("
          (string/join ", " (sort (map #(.FullName (nth % 2)) (keys by-signature))))
-         "), hint the return type of method ")
-    "No match binding method"))
+         "), hint the return type of method " name)
+    (str "No match binding method " name)))
 
 (defn method-name-parts
   "The munged name a method spec writes, with its explicit interface prefix
@@ -154,7 +153,7 @@
                :source-method best-method
                :override-methods overrides
                type-key this-type))
-      (throw (ex-info (unmatched-method-message by-signature)
+      (throw (ex-info (unmatched-method-message by-signature name)
                       {:name name :params (map ast-type params) :candidates (vec (mapcat val by-signature))
                        :type-key type-key :this-type this-type :explicit-this? explicit-this?})))))
 
@@ -489,7 +488,7 @@
                   body-sexp (:form body)
                   body-env (:env body)
                   analyzefn (find-var 'magic.analyzer/analyze)
-                  {locals* :locals} (update-bindings bindings**)]
+                  locals* (reduce (fn [m b] (assoc m (:name b) b)) *typed-pass-locals* bindings**)]
               (binding [*typed-pass-locals* locals*
                         gt/*reusable-types* (atom (set/difference (loop-bindings/collect-incomplete-types) external-incomplete-types))]
                 (assoc ast

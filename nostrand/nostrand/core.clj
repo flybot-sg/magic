@@ -1,22 +1,50 @@
 (ns
-    ^{:author "Ramsey Nasser"
-      :doc "Core nostrand API containing load path, assemblies, and dependency functions."}
-    nostrand.core
+ ^{:author "Ramsey Nasser"
+   :doc "Core nostrand API containing load path, assemblies, and dependency functions."}
+ nostrand.core
   (:require [clojure.string :as string]
-            [nostrand.deps.basis :as basis]
-            [nostrand.deps.submodules :as submodules])
+            [magic.deps.basis :as basis]
+            [magic.deps.load-path :as lp])
   (:import [System.IO Directory Path File]))
 
-(def -assembly-path
-  (atom (string/split (or (Environment/GetEnvironmentVariable "MONO_PATH") ".")
-                      (re-pattern (str Path/PathSeparator)))))
+(defn- path-list
+  "Absolute entries of a PathSeparator-joined list. Blank entries are dropped
+  rather than rejected: they come from a stray separator, not a named path."
+  [s]
+  (into [] (comp (remove string/blank?) (map lp/absolute-path))
+        (string/split (or s "") (re-pattern (str Path/PathSeparator)))))
 
-(def -load-path
-  (atom (string/split (or (Environment/GetEnvironmentVariable "CLOJURE_LOAD_PATH") ".")
-                      (re-pattern (str Path/PathSeparator)))))
+;; No cwd default: the cwd here is the host's; establish-project seeds the root.
+(def ^:private -env-assembly-path
+  (path-list (Environment/GetEnvironmentVariable "MONO_PATH")))
 
-(defn- absolute-load-path []
-  (mapv #(Path/GetFullPath %) @-load-path))
+(def ^:private -env-load-path
+  (path-list (Environment/GetEnvironmentVariable "CLOJURE_LOAD_PATH")))
+
+(def -assembly-path (atom -env-assembly-path))
+
+(def -load-path (atom -env-load-path))
+
+(defonce ^{:private true
+           :doc "*load-paths* as the runtime left it, set when this namespace is
+  first loaded, so a host must load nostrand.core before adding any project root."}
+  -base-load-paths (vec *load-paths*))
+
+(def ^:private -project-root
+  (atom nil))
+
+(defn project-root
+  "Directory the project deps file and its relative :paths resolve against."
+  []
+  (or @-project-root
+      (throw (ex-info "No project root: establish-project has not run" {}))))
+
+(defn project-deps-file
+  []
+  (basis/project-deps-file (project-root)))
+
+(defn- load-path-roots []
+  (into [] (distinct) @-load-path))
 
 (defn resolve-assembly-load [asm]
   (let [candidates (for [prefix @-assembly-path
@@ -29,30 +57,30 @@
       (assembly-load-from full-asm-path))))
 
 (defn update-load-path []
-  (let [abs-paths (absolute-load-path)]
+  (let [roots (load-path-roots)]
     ;; CLOJURE_LOAD_PATH gets absolute roots (like *load-paths*), so a loader
-    ;; scanning it finds files from any cwd, matching ClojureCLR.
+    ;; scanning it finds files from any cwd, matching ClojureCLR. Prefer nil
+    ;; over "", to unset the variable when there are no paths.
     (Environment/SetEnvironmentVariable
-      "CLOJURE_LOAD_PATH"
-      (string/join Path/PathSeparator abs-paths))
+     "CLOJURE_LOAD_PATH"
+     (when (seq roots) (string/join Path/PathSeparator roots)))
     (alter-var-root #'*load-paths*
-                    (fn [load-paths]
-                      (mapv
-                       #(System.IO.Path/GetFullPath %)
-                       (concat @-load-path load-paths))))))
+                    (constantly (lp/prepend-load-paths roots -base-load-paths)))))
 
 (defn set-load-path [val]
-  (reset! -load-path val)
+  (reset! -load-path (mapv lp/absolute-path val))
   (update-load-path))
 
 (defn add-load-path [path]
-  (swap! -load-path conj path)
+  (swap! -load-path conj (lp/absolute-path path))
   (update-load-path))
 
 (defn add-assembly-path [path]
-  (swap! -assembly-path conj path))
+  (swap! -assembly-path conj (lp/absolute-path path)))
 
-
+(defn set-assembly-path
+  [val]
+  (reset! -assembly-path (mapv lp/absolute-path val)))
 
 (defn load-path [& paths]
   (doseq [p paths]
@@ -79,15 +107,14 @@
 
 (defn loaded-assembly-files
   "The files of the assemblies this process loaded from under a source path.
-  The current directory sits on the load path to resolve task files, not as a
+  The project root sits on the load path to resolve task files, not as a
   source path, so matching it would take in every assembly beneath it."
   []
-  (let [cwd      (dir-prefix (Path/GetFullPath "."))
-        prefixes (->> (absolute-load-path)
-                      distinct
+  (let [root     (dir-prefix (project-root))
+        prefixes (->> (load-path-roots)
                       (filter #(Directory/Exists %))
                       (map dir-prefix)
-                      (remove #(= cwd %)))]
+                      (remove #(= root %)))]
     (for [asm   (.GetAssemblies AppDomain/CurrentDomain)
           :let  [file (assembly-file asm)]
           :when (and file (under-any? prefixes file))]
@@ -102,23 +129,27 @@
   `(reference* ~(mapv str asms)))
 
 (defn establish-deps-edn
-  "Resolve a deps.edn (with the given aliases) and put every resolved
-  source path on the load path. Returns the basis. The 0-arity is the
-  boot entry point: it activates the aliases under the :nos/aliases key,
-  and when :nos/submodule-paths is present also adds the source paths of
-  the vendored git submodules (its value is a path prefix to restrict to,
-  or true for every submodule)."
-  ([]
-   (let [deps-file (basis/project-deps-file)
-         deps-edn  (basis/read-project-deps deps-file)
-         b         (establish-deps-edn deps-file (:nos/aliases deps-edn []))]
-     (when-let [root (:nos/submodule-paths deps-edn)]
-       (when (File/Exists ".gitmodules")
-         (apply load-path
-                (submodules/submodule-paths (slurp ".gitmodules")
-                                            (when (string? root) root)))))
-     b))
-  ([deps-file aliases]
-   (let [{:keys [classpath-paths] :as b} (basis/create-basis deps-file aliases)]
-     (apply load-path classpath-paths)
-     b)))
+  "Resolve deps-file (with the given aliases) and put every resolved source
+  path on the load path. Returns the basis."
+  [deps-file aliases]
+  (let [{:keys [classpath-paths] :as b} (basis/create-basis deps-file aliases)]
+    (apply load-path classpath-paths)
+    b))
+
+(defn establish-project
+  "Make root the project root and reset both searches to the env-var roots
+  plus root, replacing any previous project, then add the source paths from
+  root's deps file.
+  extra-roots are source roots searched after root; they do not join the
+  assembly search. Returns the basis, or nil when root has no deps file."
+  ([root] (establish-project root nil))
+  ([root extra-roots]
+   (let [root (lp/absolute-path root)]
+     (when-not (Directory/Exists root)
+       (throw (ex-info (str "Project root is not a directory: " root) {:root root})))
+     (reset! -project-root root)
+     (set-load-path (into (conj -env-load-path root) extra-roots))
+     (set-assembly-path (conj -env-assembly-path root))
+     (when-let [b (basis/project-basis root)]
+       (apply load-path (:classpath-paths b))
+       b))))

@@ -200,7 +200,9 @@ namespace clojure.lang
 //         internal static readonly Var CompileStubOrigClassVar = Var.create(null).setDynamic();
 //         internal static readonly Var CompilingDefTypeVar = Var.create(null).setDynamic();
 
-//         internal static readonly Var CompilerContextVar = Var.create(null).setDynamic();
+        // The backend's eval compiles a load's forms into one module it keeps here.
+        // Upstream's load binds it to one process-wide GenContext, EvalContext, instead.
+        public static readonly Var CompilerContextVar = Var.create(null).setDynamic();
 //         internal static readonly Var CompilerActiveVar = Var.create(false).setDynamic();
         
 //         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2211:NonConstantFieldsShouldNotBeVisible")]  
@@ -1066,9 +1068,21 @@ namespace clojure.lang
 
         #endregion
 
+        public static volatile ICompilerBackend Backend;
+
+        internal static ICompilerBackend RequiredBackend(string op, object arg)
+        {
+            ICompilerBackend backend = Backend;
+            if (backend == null)
+                throw new NotSupportedException(
+                    "No compiler is loaded (clojure.lang.Compiler.Backend is unset), so "
+                    + op + " cannot run. Called with " + RT.printString(arg));
+            return backend;
+        }
+
         public static object eval(object form)
         {
-            throw new NotSupportedException("clojure.lang.Compiler::eval disabled in this runtime");
+            return RequiredBackend("eval", form).Eval(form);
         }
 
 //         #region eval
@@ -1172,7 +1186,7 @@ namespace clojure.lang
 
         public static object macroexpand1(object form)
         {
-            throw new NotSupportedException("clojure.lang.Compiler::macroexpand1 disabled in this runtime");
+            return RequiredBackend("macroexpand-1", form).Macroexpand1(form);
         }
 
 //         /// <summary>
@@ -1810,16 +1824,16 @@ namespace clojure.lang
             return true;
         }
 
-//         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "load")]
-//         public static object loadFile(string fileName)
-//         {
-//             FileInfo finfo = new FileInfo(fileName);
-//             if (!finfo.Exists)
-//                 throw new FileNotFoundException("Cannot find file to load", fileName);
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "load")]
+        public static object loadFile(string fileName)
+        {
+            FileInfo finfo = new FileInfo(fileName);
+            if (!finfo.Exists)
+                throw new FileNotFoundException("Cannot find file to load: " + fileName, fileName);
 
-//             using (TextReader rdr = finfo.OpenText())
-//                 return load(rdr, finfo.FullName, finfo.Name, fileName);
-//         }
+            using (TextReader rdr = finfo.OpenText())
+                return load(rdr, finfo.FullName, finfo.Name, fileName);
+        }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "load")]
         public static object load(TextReader rdr)
@@ -1835,98 +1849,82 @@ namespace clojure.lang
 
 //         public delegate object ReplDelegate();
 
-//         static void ConsumeWhitespaces(LineNumberingTextReader lnReader)
-//         {
-//             int ch = lnReader.Read();
-//             while (LispReader.isWhitespace(ch))
-//                 ch = lnReader.Read();
-//             LispReader.Unread(lnReader, ch);
-//         }
-
-//         static readonly Object OPTS_COND_ALLOWED = RT.mapUniqueKeys(LispReader.OPT_READ_COND, LispReader.COND_ALLOW);
-
-//         static Object ReaderOpts(string sourceName)
-//         {
-//             if (sourceName != null && sourceName.EndsWith(".cljc"))
-//                 return OPTS_COND_ALLOWED;
-//             else
-//                 return null;
-//         }
-
-        public static object load(TextReader rdr, string sourcePath, string sourceName, string relativePath)
+        static void ConsumeWhitespaces(LineNumberingTextReader lnReader)
         {
-            throw new NotSupportedException("clojure.lang.Compiler::load disabled in this runtime");
+            int ch = lnReader.Read();
+            while (LispReader.isWhitespace(ch))
+                ch = lnReader.Read();
+            LispReader.Unread(lnReader, ch);
         }
 
+        static readonly Object OPTS_COND_ALLOWED = RT.mapUniqueKeys(LispReader.OPT_READ_COND, LispReader.COND_ALLOW);
 
-//         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA1801:ReviewUnusedParameters", MessageId = "relativePath"), System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "load")]
-//         public static object load(TextReader rdr, string sourcePath, string sourceName, string relativePath)
-//         {
-//             object ret = null;
-//             object eofVal = new object();
-//             object form;
+        static Object ReaderOpts(string sourceName)
+        {
+            if (sourceName != null && sourceName.EndsWith(".cljc"))
+                return OPTS_COND_ALLOWED;
+            else
+                return null;
+        }
 
-//             LineNumberingTextReader lntr = rdr as LineNumberingTextReader ?? new LineNumberingTextReader(rdr);
+        // Upstream's body, but each form is evaluated by clojure.core/eval, which
+        // Backend hands to MAGIC, as this fork has no compiler of its own.
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "load")]
+        public static object load(TextReader rdr, string sourcePath, string sourceName, string relativePath)
+        {
+            object ret = null;
+            object eofVal = new object();
+            object form;
+            Var evalVar = RT.var("clojure.core", "eval");
 
-//             ConsumeWhitespaces(lntr);
+            LineNumberingTextReader lntr = rdr as LineNumberingTextReader ?? new LineNumberingTextReader(rdr);
 
-//             Var.pushThreadBindings(RT.mapUniqueKeys(
-//                 //LOADER, RT.makeClassLoader(),
-//                 SourcePathVar, sourcePath,
-//                 SourceVar, sourceName,
-//                 RT.ReadEvalVar, true /* RT.T */,
-//                 RT.CurrentNSVar, RT.CurrentNSVar.deref(),
-//                 RT.UncheckedMathVar, RT.UncheckedMathVar.deref(),
-//                 RT.WarnOnReflectionVar, RT.WarnOnReflectionVar.deref(),
-//                 RT.DataReadersVar, RT.DataReadersVar.deref(),
-//                 CompilerContextVar, EvalContext
-//                 //LINE_BEFORE, lntr.LineNumber,
-//                 //LINE_AFTER, lntr.LineNumber,
-//                 //COLUMN_BEFORE, lntr.ColumnNumber,
-//                 //COLUMN_AFTER, lntr.ColumnNumber
-//                 ));
+            ConsumeWhitespaces(lntr);
 
-//             Object readerOpts = ReaderOpts(sourceName);
+            Var.pushThreadBindings(RT.mapUniqueKeys(
+                //LOADER, RT.makeClassLoader(),
+                SourcePathVar, relativePath,
+                RT.ReadEvalVar, true /* RT.T */,
+                RT.CurrentNSVar, RT.CurrentNSVar.deref(),
+                RT.UncheckedMathVar, RT.UncheckedMathVar.deref(),
+                RT.WarnOnReflectionVar, RT.WarnOnReflectionVar.deref(),
+                RT.DataReadersVar, RT.DataReadersVar.deref(),
+                CompilerContextVar, new Volatile(null)
+                ));
 
-//             int lineBefore = lntr.LineNumber;
-//             int columnBefore = lntr.ColumnNumber;
-//             //int lineAfter = lntr.LineNumber;
-//             //int columnAfter = lntr.ColumnNumber;
-//             try
-//             {
-//                 while ((form = LispReader.read(lntr, false, eofVal, false, readerOpts)) != eofVal)
-//                 {
-//                     ConsumeWhitespaces(lntr);
-//                     //LINE_AFTER.set(lntr.LineNumber);
-//                     //COLUMN_AFTER.set(lntr.ColumnNumber);
-//                     //lineAfter = lntr.LineNumber;
-//                     //columnAfter = lntr.ColumnNumber;
-//                     ret = eval(form);
-//                     //LINE_BEFORE.set(lntr.LineNumber);
-//                     //COLUMN_BEFORE.set(lntr.ColumnNumber);
-//                     lineBefore = lntr.LineNumber;
-//                     columnBefore = lntr.ColumnNumber;
-//                 }
-//             }
-//             catch (LispReader.ReaderException e)
-//             {
-//                 throw new CompilerException(sourcePath, e.Line, e.Column, e.InnerException);
-//             }
-//             catch (CompilerException)
-//             {
-//                 throw;
-//             }
-//             catch (Exception e)
-//             {
-//                 throw new CompilerException(sourcePath, lineBefore, columnBefore, e);
-//             }
-//             finally
-//             {
-//                 Var.popThreadBindings();
-//             }
+            Object readerOpts = ReaderOpts(sourceName);
 
-//             return ret;
-//         }
+            int lineBefore = lntr.LineNumber;
+            int columnBefore = lntr.ColumnNumber;
+            try
+            {
+                while ((form = LispReader.read(lntr, false, eofVal, false, readerOpts)) != eofVal)
+                {
+                    ConsumeWhitespaces(lntr);
+                    ret = evalVar.invoke(form);
+                    lineBefore = lntr.LineNumber;
+                    columnBefore = lntr.ColumnNumber;
+                }
+            }
+            catch (LispReader.ReaderException e)
+            {
+                throw new CompilerException(sourcePath, e.Line, e.Column, null, CompilerException.PhaseReadKeyword, e.InnerException);
+            }
+            catch (CompilerException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                throw new CompilerException(sourcePath, lineBefore, columnBefore, null, CompilerException.PhaseExecutionKeyword, e);
+            }
+            finally
+            {
+                Var.popThreadBindings();
+            }
+
+            return ret;
+        }
 
         #endregion
 
@@ -2123,13 +2121,36 @@ namespace clojure.lang
         #region CompilerException
 
         [Serializable]
-        public sealed class CompilerException : Exception
+        public sealed class CompilerException : Exception, IExceptionInfo
         {
-            #region Data
-            
+            #region static constants
+
+            // Error keys
+            public static readonly String ErrorNamespaceStr = "clojure.error";
+            public static readonly Keyword ErrorSourceKeyword = Keyword.intern(ErrorNamespaceStr, "source");
+            public static readonly Keyword ErrorLineKeyword = Keyword.intern(ErrorNamespaceStr, "line");
+            public static readonly Keyword ErrorColumnKeyword = Keyword.intern(ErrorNamespaceStr, "column");
+            public static readonly Keyword ErrorPhaseKeyword = Keyword.intern(ErrorNamespaceStr, "phase");
+            public static readonly Keyword ErrorSymbolKeyword = Keyword.intern(ErrorNamespaceStr, "symbol");
+
+            // Compile error phases
+            public static readonly Keyword PhaseReadKeyword = Keyword.intern(null, "read-source");
+            public static readonly Keyword PhaseMacroSyntaxCheckKeyword = Keyword.intern(null, "macro-syntax-check");
+            public static readonly Keyword PhaseMacroExpansionKeyword = Keyword.intern(null, "macroexpansion");
+            public static readonly Keyword PhaseCompileSyntaxCheckKeyword = Keyword.intern(null, "compile-syntax-check");
+            public static readonly Keyword PhaseCompilationKeyword = Keyword.intern(null, "compilation");
+            public static readonly Keyword PhaseExecutionKeyword = Keyword.intern(null, "execution");
+
+            public static readonly Keyword SpecProblemsKeyword = Keyword.intern("clojure.spec.alpha", "problems");
+
+            #endregion
+
+            #region data
+
             public string FileSource { get; private set; }
             public int Line { get; private set; }
-            
+            public IPersistentMap MyData { get; private set; }
+
             #endregion
 
             #region C-tors
@@ -2137,49 +2158,102 @@ namespace clojure.lang
             public CompilerException()
             {
                 FileSource = "<unknown>";
+                MyData = PersistentArrayMap.EMPTY;
             }
 
             public CompilerException(string message)
                 : base(message)
             {
                 FileSource = "<unknown>";
+                MyData = PersistentArrayMap.EMPTY;
             }
 
             public CompilerException(string message, Exception innerException)
-                :base(message,innerException)
+                : base(message, innerException)
             {
                 FileSource = "<unknown>";
+                MyData = PersistentArrayMap.EMPTY;
             }
 
             public CompilerException(string source, int line, int column, Exception cause)
-                : base(ErrorMsg(source, line, column, cause.ToString()), cause)
+                : this(source, line, column, null, cause)
+            {
+            }
+
+            public CompilerException(string source, int line, int column, Symbol sym, Exception cause)
+                : this(source, line, column, sym, PhaseCompileSyntaxCheckKeyword, cause)
+            {
+            }
+
+            public CompilerException(String source, int line, int column, Symbol sym, Keyword phase, Exception cause)
+                : base(MakeMsg(source, line, column, sym, phase, cause), cause)
             {
                 FileSource = source;
                 Line = line;
+                Associative m = RT.map(ErrorPhaseKeyword, phase, ErrorLineKeyword, line, ErrorColumnKeyword, column);
+                if (source != null) m = RT.assoc(m, ErrorSourceKeyword, source);
+                if (sym != null) m = RT.assoc(m, ErrorSymbolKeyword, sym);
+                MyData = (IPersistentMap)m;
             }
 
             private CompilerException(SerializationInfo info, StreamingContext context)
                 : base(info, context)
             {
                 if (info == null)
-                    throw new ArgumentNullException("info");
+                    throw new ArgumentNullException(nameof(info));
 
                 FileSource = info.GetString("FileSource");
+                Line = info.GetInt32("Line");
+                MyData = (IPersistentMap)info.GetValue("MyData", typeof(IPersistentMap));
             }
 
             #endregion
 
             #region Support
 
+            private static String Verb(Keyword phase)
+            {
+                if (PhaseReadKeyword.Equals(phase))
+                    return "reading source";
+                else if (PhaseCompileSyntaxCheckKeyword.Equals(phase) || PhaseCompilationKeyword.Equals(phase))
+                    return "compiling";
+                else if (PhaseExecutionKeyword.Equals(phase))
+                    return "executing";
+                else
+                    return "macroexpanding";
+            }
+
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Standard API")]
+            public static String MakeMsg(String source, int line, int column, Symbol sym, Keyword phase, Exception cause)
+            {
+                return (PhaseMacroExpansionKeyword.Equals(phase) ? "Unexpected error " : "Syntax error ") +
+                        Verb(phase) + " " + (sym != null ? sym + " " : "") +
+                        "at (" + (source != null && !source.Equals("NO_SOURCE_PATH") ? (source + ":") : "") +
+                        line + ":" + column + ").";
+            }
+
             public override string ToString()
             {
+                Exception cause = InnerException;
+                if (cause != null)
+                {
+                    if (cause is IExceptionInfo eInfo)
+                    {
+                        IPersistentMap data = (IPersistentMap)eInfo.getData();
+                        if (PhaseMacroSyntaxCheckKeyword.Equals(data.valAt(ErrorPhaseKeyword)) && data.valAt(SpecProblemsKeyword) != null)
+                            return String.Format("{0}", Message);
+                    }
+                    // JVM appends the cause only for IExceptionInfo causes and relies on printStackTrace for the rest; .NET loggers rely on ToString.
+                    return String.Format("{0}{1}{2}", Message, Environment.NewLine, cause.Message);
+                }
                 return Message;
             }
 
-            static string ErrorMsg(string source, int line, int column, string s)
-            {
-                return string.Format("{0}, compiling: ({1}:{2}:{3})", s, source, line,column);
-            }
+            // JVM has this deprecated
+            //static string ErrorMsg(string source, int line, int column, string s)
+            //{
+            //    return string.Format("{0}, compiling: ({1}:{2}:{3})", s, source, line,column);
+            //}
 
             public override void GetObjectData(SerializationInfo info, StreamingContext context)
             {
@@ -2187,9 +2261,16 @@ namespace clojure.lang
                     throw new System.ArgumentNullException("info");
                 base.GetObjectData(info, context);
                 info.AddValue("FileSource", FileSource);
+                info.AddValue("Line", Line);
+                info.AddValue("MyData", MyData, typeof(IPersistentMap));
             }
 
             #endregion
+
+            public IPersistentMap getData()
+            {
+                return MyData;
+            }
         }
 
         #endregion

@@ -1,8 +1,9 @@
-(ns nostrand.deps.basis
+(ns magic.deps.basis
   (:import [System.IO File Path])
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
-            [nostrand.deps.git :as git]))
+            [magic.deps.git :as git]
+            [magic.deps.submodules :as submodules]))
 
 (def ^:private default-paths ["src"])
 
@@ -129,10 +130,10 @@
   full sha it abbreviates are treated as equal). A coord's :exclusions prune
   those libs from its subtree, and an entry in overrides replaces a lib's coord
   wherever it is encountered (a JVM->CLR fork swap), without seeding a root
-  dependency for libs absent from the tree. Returns
-  lib -> {:coord :resolved-sha :paths}."
-  [cache deps overrides]
-  (loop [queue   (vec (for [[lib coord] deps] [lib coord "." #{}]))
+  dependency for libs absent from the tree. Relative coords resolve against base,
+  a dependency's against its checkout. Returns lib -> {:coord :resolved-sha :paths}."
+  [cache base deps overrides]
+  (loop [queue   (vec (for [[lib coord] deps] [lib coord base #{}]))
          out     {}
          skipped []]
     (if-let [[lib coord0 base excluded] (first queue)]
@@ -183,10 +184,11 @@
     (str (Environment/GetEnvironmentVariable "HOME") "/.nostrand/gitlibs")))
 
 (defn project-deps-file
-  "deps-clr.edn if present, else deps.edn. Matches cljr, which reads
-  deps-clr.edn in place of deps.edn."
-  []
-  (if (File/Exists "deps-clr.edn") "deps-clr.edn" "deps.edn"))
+  "Absolute path of the deps file in dir: deps-clr.edn if present, else
+  deps.edn, as cljr prefers."
+  [dir]
+  (let [clr (Path/Combine dir "deps-clr.edn")]
+    (if (File/Exists clr) clr (Path/Combine dir "deps.edn"))))
 
 (defn read-project-deps
   "Parse the project deps file, naming it in the error when it is missing
@@ -200,13 +202,36 @@
       (throw (ex-info (str "Malformed " deps-file ": " (.Message e))
                       {:file deps-file} e)))))
 
+(defn- submodule-dirs
+  "Source dirs of the submodules :nos/submodule-paths selects, absolute under
+  base."
+  [base deps-edn]
+  (let [sub     (:nos/submodule-paths deps-edn)
+        modules (Path/Combine base ".gitmodules")]
+    (when (and sub (File/Exists modules))
+      (map #(Path/Combine base %)
+           (submodules/submodule-paths base (slurp modules) (when (string? sub) sub))))))
+
 (defn create-basis
   "Read deps-file, fold in the selected aliases, resolve transitively,
-  and return {:paths :libs :classpath-paths}."
-  ([] (create-basis (project-deps-file) []))
-  ([deps-file aliases]
-   (let [{:keys [paths deps overrides]} (merge-aliases (read-project-deps deps-file) aliases)
-         libs (resolve-deps (cache-root) deps overrides)]
-     {:paths paths
-      :libs  libs
-      :classpath-paths (concat paths (mapcat :paths (vals libs)))})))
+  and return {:paths :libs :classpath-paths}. :classpath-paths ends with
+  the source dirs of the submodules :nos/submodule-paths selects."
+  [deps-file aliases]
+  (let [base     (Path/GetDirectoryName (Path/GetFullPath deps-file))
+        deps-edn (read-project-deps deps-file)
+        {:keys [paths deps overrides]} (merge-aliases deps-edn aliases)
+        paths    (mapv #(resolve-root base %) paths)
+        libs     (resolve-deps (cache-root) base deps overrides)]
+    {:paths paths
+     :libs  libs
+     :classpath-paths (concat paths
+                              (mapcat :paths (vals libs))
+                              (submodule-dirs base deps-edn))}))
+
+(defn project-basis
+  "The basis of root's deps file resolved under its :nos/aliases, or nil
+  when the absolute directory root has no deps file."
+  [root]
+  (let [deps-file (project-deps-file root)]
+    (when (File/Exists deps-file)
+      (create-basis deps-file (:nos/aliases (read-project-deps deps-file) [])))))

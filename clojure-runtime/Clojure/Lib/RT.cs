@@ -20,6 +20,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -505,22 +506,7 @@ namespace clojure.lang
                 Symbol.intern("*read-eval-invoke-static-method*"), 
                 new DefaultHostFunction("clojure.core/*read-eval-invoke-static-method*")).setDynamic();  
 
-        // ^object [^string path]
-        internal static readonly Var LoadFileVar
-            = Var.intern(Namespace.findOrCreate(Symbol.intern("clojure.core")),
-                Symbol.intern("*load-file-fn*"), 
-                new DefaultHostFunction("clojure.core/*load-file-fn*")).setDynamic();
-
-        // ^void [^string dirName ^string name ^TextReader rdr ^string relativePath]
-        internal static readonly Var CompileFileVar
-            = Var.intern(Namespace.findOrCreate(Symbol.intern("clojure.core")),
-                Symbol.intern("*compile-file-fn*"), 
-                new DefaultHostFunction("clojure.core/*compile-file-fn*")).setDynamic();
-
-        internal static readonly Var LoadVar
-            = Var.intern(Namespace.findOrCreate(Symbol.intern("clojure.core")),
-                Symbol.intern("*load-fn*"), 
-                var("clojure.core", "-load")).setDynamic();
+        static readonly Var LoadVar = var("clojure.core", "-load");
 
         #endregion
 
@@ -561,7 +547,7 @@ namespace clojure.lang
         {
             public override object invoke(object arg1)
             {
-                return LoadFileVar.invoke(arg1.ToString());
+                return Compiler.loadFile(arg1.ToString());
             }
         }
 
@@ -600,10 +586,17 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2211:NonConstantFieldsShouldNotBeVisible")]
         public static bool instrumentMacros = !ReadTrueFalseDefault(Environment.GetEnvironmentVariable("clojure.spec.skip-macros"), false);
 #endif
-        
+
+        private static bool BOOTSTRAPPED = false; // Initialize's guard; upstream's static constructor needs none
+
+        // Upstream's static RT(), made explicit: the host loads the .clj.dlls first, and
+        // clojure.core is initialised from its init type. Init runs the rest.
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Maintainability", "CA1506:AvoidExcessiveClassCoupling"), System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Performance", "CA1810:InitializeReferenceTypeStaticFieldsInline")]
-        public static void Initialize(bool doRuntimeBootstrap=true, bool doRuntimePostBoostrap=true)
+        [MethodImpl(MethodImplOptions.Synchronized)]
+        public static void Initialize()
         {
+            if (BOOTSTRAPPED) { return; } else { BOOTSTRAPPED = true; }
+
             AppDomain.CurrentDomain.AssemblyResolve += ResolveAssembly;
 
             // TODO: Check for existence of ClojureContext.Default before doing this?
@@ -654,8 +647,9 @@ namespace clojure.lang
             //v.setMeta(map(dockw, "tests if 2 arguments are the same object",
             //    arglistskw, list(vector(Symbol.intern("x"), Symbol.intern("y")))));
 
-            if ( doRuntimeBootstrap )
-                DoInit(doRuntimePostBoostrap);
+            if (!TryLoadInitType("clojure/core"))
+                throw new InvalidOperationException(
+                    "clojure.core is not loaded: no loaded assembly holds the clojure/core init type.");
         }
 
         // public static void LoadSpecCode()
@@ -676,18 +670,35 @@ namespace clojure.lang
         //     }
         // }
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Reliability", "CA2001:AvoidCallingProblematicMethods", MessageId = "System.Reflection.Assembly.LoadFrom")]
-        static void DoInit(bool doRuntimePostBoostrap)
+        // The host loads magic.api.clj.dll; this only runs its init type.
+        public static void UseMagicCompiler()
         {
-            //Stopwatch sw = new Stopwatch();
-            //sw.Start();
-            TryLoadInitType("clojure/core");
-            // Assembly.LoadFrom("clojure.spec.alpha.dll");
-            // Assembly.LoadFrom("clojure.core.specs.alpha.dll");
-            //sw.Stop();
-            //Console.WriteLine("Initial clojure/core load: {0} milliseconds.", sw.ElapsedMilliseconds);
+            if (!TryLoadInitType("magic/api"))
+                throw new InvalidOperationException(
+                    "The MAGIC compiler is not loaded: no loaded assembly holds the magic/api init type.");
 
-            if ( doRuntimePostBoostrap )
+            Compiler.Backend = (ICompilerBackend)var("magic.api", "backend").deref();
+        }
+
+        // A host calls it once its load path is set, so user.clj can be found.
+        public static void Init()
+        {
+            DoInit();
+        }
+
+        private static bool INIT = false; // init guard
+
+        [MethodImpl(MethodImplOptions.Synchronized)]
+        static void DoInit()
+        {
+            if (INIT) { return; } else { INIT = true; }
+
+            // Upstream's static constructor has bootstrapped by now
+            Initialize();
+
+            // Upstream loads clojure.spec.alpha.dll and clojure.core.specs.alpha.dll here;
+            // MAGIC loads them only when required.
+
             PostBootstrapInit();
         }
 
@@ -706,6 +717,8 @@ namespace clojure.lang
                 Var refer = var("clojure.core", "refer");
                 in_ns.invoke(USER);
                 refer.invoke(CLOJURE);
+                MaybeLoadCljScript("user.cljr");
+                MaybeLoadCljScript("user.cljc");
                 MaybeLoadCljScript("user.clj");
 
                 // start socket servers
@@ -4209,12 +4222,12 @@ namespace clojure.lang
             LoadCljScript(cljname, false);
         }
 
-        static void LoadCljScript(string cljname)
+        public static void LoadCljScript(string cljname)
         {
             LoadCljScript(cljname, true);
         }
 
-        static void LoadCljScript(string cljname, bool failIfNotFound)
+        public static void LoadCljScript(string cljname, bool failIfNotFound)
         {
             FileInfo cljInfo = FindFile(cljname);
             if (cljInfo != null)
@@ -4223,14 +4236,15 @@ namespace clojure.lang
                 throw new FileNotFoundException(String.Format("Could not locate Clojure resource on {0}", ClojureLoadPathString));
         }
 
-        public  static void LoadScript(FileInfo cljInfo, string relativePath)
+        public static void LoadScript(FileInfo cljInfo, string relativePath)
         {
-            LoadFileVar.invoke(cljInfo, relativePath);
+            using (TextReader rdr = cljInfo.OpenText())
+                Compiler.load(rdr, cljInfo.FullName, cljInfo.Name, relativePath);
         }
 
-        private static void Compile(FileInfo cljInfo, string relativePath)
+        public static void Compile(FileInfo cljInfo, string relativePath)
         {
-            CompileFileVar.invoke(cljInfo, relativePath);
+            Compiler.RequiredBackend("compile", cljInfo.FullName).CompileFile(cljInfo, relativePath);
         }
 
         static FileInfo FindFile(string path, string filename)
@@ -4326,25 +4340,11 @@ namespace clojure.lang
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1726:UsePreferredTerms", MessageId = "Flag")]
     public static class RuntimeBootstrapFlag
     {
-        // a configurable load order mechanism
-        // code in clojure can come from one of three source:
-        // - the file system (.clj, .cljc, .clj.dll files, picking the latest)
-        // - an init type (when the namespace is already loaded in memory)
-        // - an embedded resource
-        // this enum and the static LoadOrder array are used to control the order
-        // in which these sources are searched.
-        public enum CodeSource
-        {
-            FileSystem,
-            InitType,
-            EmbeddedResource
-        }
-
-        public static CodeSource[] CodeLoadOrder = new[] 
-        {
-            CodeSource.FileSystem,
-            CodeSource.InitType,
-            CodeSource.EmbeddedResource
-        };
+        /// <summary>
+        /// Disable file loading
+        /// </summary>
+        /// <remarks>Prevent the load method from searching the file system for .clj and .clj.dll files.
+        /// Used in production systems when all namespaces are to be found in loaded assemblies.</remarks>
+        public static bool DisableFileLoad = false;
     }
 }

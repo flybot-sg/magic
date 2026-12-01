@@ -1,8 +1,10 @@
 (ns magic.test.stdlib
   (:require [clojure.test :refer [deftest testing]]
             [clojure.main :as main]
+            [clojure.repl :as repl]
             [clojure.core.server :as server])
-  (:use magic.test.common))
+  (:use magic.test.common)
+  (:import [clojure.lang Compiler+CompilerException]))
 
 ;;; symbol (1.10): arity-1 works on strings, keywords, and vars
 
@@ -15,9 +17,7 @@
    (symbol #'clojure.core/map)))
 
 (deftest test-symbol-no-conversion
-  ;; m/eval invokes the compiled form reflectively, wrapping throws in
-  ;; TargetInvocationException, so assert on the directly-invoked fn instead.
-  (clojure.test/is (thrown? ArgumentException (symbol 1))))
+  (clojure.test/is (thrown? ArgumentException (magic.api/eval '(symbol 1)))))
 
 ;;; read+string (1.10)
 
@@ -111,8 +111,7 @@
           (symbol? (first frame))
           (not= 'System.Diagnostics.StackFrame (first frame))))))
 
-;;; ex-triage / ex-str (1.10). err->msg and :clojure.error/path are post-1.10
-;;; and intentionally not ported. These mirror clojure.test-clojure.main from
+;;; ex-triage / ex-str (1.10). These mirror clojure.test-clojure.main from
 ;;; ClojureCLR: an unthrown exception already has an empty stack trace, which
 ;;; makes the whole triage deterministic (no flaky :symbol/:source/:line).
 
@@ -127,6 +126,57 @@
     (clojure.test/is
      (= "Execution error (ArgumentException) at (REPL:1).\nxyz\n"
         (main/ex-str tr-data)))))
+
+;;; CompilerException through MAGIC's own clojure.main and stdlib; the class itself is upstream's to test.
+
+(deftest test-compiler-exception-triage
+  (let [tr-data (main/ex-triage
+                 (Throwable->map (Compiler+CompilerException. "a.clj" 1 2 (ArgumentException. "xyz"))))]
+    (clojure.test/is
+     (= {:clojure.error/phase  :compile-syntax-check
+         :clojure.error/source "a.clj"
+         :clojure.error/path   "a.clj"
+         :clojure.error/line   1
+         :clojure.error/column 2
+         :clojure.error/class  'System.ArgumentException
+         :clojure.error/cause  "xyz"}
+        tr-data))
+    (clojure.test/is
+     (= "Syntax error (ArgumentException) compiling at (a.clj:1:2).\nxyz\n"
+        (main/ex-str tr-data)))))
+
+(defn- thrown-message-data-cause [thunk]
+  (when-let [e (try (thunk) nil (catch Exception e e))]
+    [(.Message e) (ex-data e) (some-> e .InnerException .Message)]))
+
+(deftest test-stdlib-throws-compiler-exception
+  (with-bindings {#'*file*                        "a.clj"
+                  #'*ns*                          (the-ns 'magic.test.stdlib)
+                  clojure.lang.Compiler/LineVar   (int 3)
+                  clojure.lang.Compiler/ColumnVar (int 4)}
+    (clojure.test/are [thunk cause-msg]
+      (= ["Syntax error compiling at (a.clj:3:4)."
+          {:clojure.error/phase :compile-syntax-check :clojure.error/source "a.clj"
+           :clojure.error/line 3 :clojure.error/column 4}
+          cause-msg]
+         (thrown-message-data-cause thunk))
+      #(require)
+      "Nothing specified to load"
+
+      ;; MAGIC analyzes deftype as a special form, so call its field check
+      #(#'clojure.core/validate-fields ["a"] 'T)
+      "defrecord and deftype fields must be symbols, magic.test.stdlib.T had: a")))
+
+(deftest test-root-cause-compiler-exception-source
+  (let [cause   (Exception. "cause")
+        no-file (Compiler+CompilerException. "NO_SOURCE_FILE" 1 2 cause)
+        file    (Compiler+CompilerException. "a.clj" 1 2 cause)]
+    (testing "skips CompilerException with NO_SOURCE_FILE"
+      (clojure.test/is (identical? cause (main/root-cause no-file)))
+      (clojure.test/is (identical? cause (repl/root-cause no-file))))
+    (testing "stops at CompilerException with a source file"
+      (clojure.test/is (identical? file (main/root-cause file)))
+      (clojure.test/is (identical? file (repl/root-cause file))))))
 
 (deftest test-java-loc->source
   (clojure.test/are [c m out]
@@ -147,6 +197,45 @@
     "(let [x 1] x)"                                       100 100
     "^{:line 20 :clojure.core/eval-file \"a/b.clj\"} (let [x 1] x)" 100 20
     "^{:line 20} (let [x 1] x)"                           100 20))
+
+;;; report-error and --report (1.10.1). clojure.main/main reports an uncaught
+;;; exception and exits 1, so the exit is checked in a child nos.
+
+(deftest test-report-error-targets
+  (let [e      (ArgumentException. "xyz")
+        report #(let [w (System.IO.StringWriter.)]
+                  (binding [*err* w] (main/report-error e :target %))
+                  (str w))]
+    (clojure.test/is (= "" (report "none")))
+    (clojure.test/is
+     (.EndsWith (report "stderr")
+                (str "Execution error (ArgumentException) at (REPL:1).\nxyz\n"
+                     Environment/NewLine)))))
+
+(deftest test-main-reports-uncaught-exception
+  (let [dir (temp-dir)]
+    (try
+      (let [{:keys [exit err]} (nos dir "--report" "stderr" "-m" "magic.test.tmp.missing")]
+        (clojure.test/is (= 1 exit))
+        (clojure.test/is (.StartsWith err "{:clojure.main/message"))
+        (clojure.test/is (.Contains err "Execution error (FileNotFoundException)"))
+        (clojure.test/is (not (.Contains err "Unhandled Exception"))))
+      (finally (System.IO.Directory/Delete dir true)))))
+
+;;; load-script: a path starting with @ or @/ is found on the load path
+
+(deftest test-load-script-resource
+  (let [dir (temp-dir)]
+    (try
+      (doseq [prefix ["@" "@/"]
+              :let   [sym  (symbol (str "magic.test.tmp.script" (gensym)))
+                      file (str "script" (gensym) ".clj")]]
+        (System.IO.File/WriteAllText (System.IO.Path/Combine dir file)
+                                     (str "(ns " sym ")(def loaded :yes)"))
+        (binding [*load-paths* [dir]]
+          (main/load-script (str prefix file)))
+        (clojure.test/is (= :yes @(ns-resolve (find-ns sym) 'loaded)) prefix))
+      (finally (System.IO.Directory/Delete dir true)))))
 
 ;;; prepl / io-prepl (1.10). Neither Clojure nor ClojureCLR unit-tests these,
 ;;; so we drive prepl in-process over a string reader and assert the out-fn

@@ -10,7 +10,8 @@ Magic is a monorepo for the compiler and its tooling.
 | [magic-runtime](../magic-runtime) | Resolves the interop calls whose types are only known at run time, caching each call site. Emits no IL at run time, which is what IL2CPP requires. | C# |
 | [mage](../mage) | MSIL as Clojure data, so bytecode can be built and rewritten as plain values before it is emitted. | Clojure |
 | [magic-compiler](../magic-compiler) | The compiler: Clojure forms to MSIL. Also holds the standard library sources it compiles. | Clojure |
-| [nostrand](../nostrand) | The `nos` CLI. Boots the runtime, loads the compiler DLLs, resolves dependencies, runs build, test and REPL tasks. | C# + Clojure |
+| [magic-deps](../magic-deps) | The Clojure `nos` shares with other hosts: dependency resolution. | Clojure |
+| [nostrand](../nostrand) | The `nos` CLI: `NostrandMain.exe`, which boots the runtime, the load path, the hand-off of the command line to `clojure.main` and task lookup, the built-in tasks, the terminal tasks and the interactive REPL. | C# + Clojure |
 | [magic-unity](../magic-unity) | The UPM package Unity loads at play time: the prebuilt runtime plus the IL2CPP pre-build step. | C# |
 | [magic-unity-smoke](../unity-examples/magic-unity-smoke) | Unity project that runs the same checks under Mono and under IL2CPP, catching the AOT-only bugs Mono cannot reach. Run by hand on Unity `2022.3.62f3`. | Clojure + C# |
 | [magic-unity-coexist](../unity-examples/magic-unity-coexist) | Unity project that runs MAGIC and ClojureCLR side by side, MAGIC for players and ClojureCLR for editor hot reload. | C# |
@@ -73,7 +74,7 @@ flowchart LR
 
     subgraph cr["clojure-runtime"]
         keep["collections, reader,<br/>Vars, RT"]
-        seam["added: compile, eval, load<br/>as bindable vars"]
+        seam["added: Compiler.Backend,<br/>where MAGIC plugs in"]
     end
 
     subgraph mr["magic-runtime"]
@@ -107,9 +108,9 @@ Upstream ClojureCLR writes IL while the program runs. Each form becomes an expre
 
 So the compiler ships with the program, and the writing happens wherever the program runs. On a desktop that is a good trade. On iOS it is illegal, because a memory page may never be writable and executable at once. Under IL2CPP it is not even available, because an AOT toolchain only translates the IL that exists at build time and ships no `Reflection.Emit` to produce more. That constraint is why MAGIC exists, see [Why MAGIC](./why-magic.md).
 
-The fork therefore keeps everything that holds values and drops everything that writes code. `CljCompiler/` goes from 72 files upstream down to 3, and most of what went is one directory: `Ast/`, the 65 expression-tree node classes. `Reflector`, the class behind runtime reflective calls, is gone. The `DynamicLanguageRuntime` package reference went with them, and that is the part that makes the result shippable, because no `Reflection.Emit` path survives in `Clojure.dll`. One expression-tree call remains, `GenDelegate.Create` behind `gen-delegate`. It survives because expression trees fall back to an interpreter on AOT platforms.
+The fork therefore keeps everything that holds values and drops everything that writes code. `CljCompiler/` goes from 72 files upstream down to 4, and most of what went is one directory: `Ast/`, the 65 expression-tree node classes. `Reflector`, the class behind runtime reflective calls, is gone. The `DynamicLanguageRuntime` package reference went with them, and that is the part that makes the result shippable, because no `Reflection.Emit` path survives in `Clojure.dll`. One expression-tree call remains, `GenDelegate.Create` behind `gen-delegate`. It survives because expression trees fall back to an interpreter on AOT platforms.
 
-`clojure.core` calls into the compiler at four entry points: `eval`, `macroexpand-1`, and RT's load and compile paths. The fork turns each one into a dynamic var that throws until bound (`*eval-form-fn*`, `*macroexpand-1-fn*`, `*load-file-fn*`, `*compile-file-fn*`). `nostrand` fills the gap at startup by binding them to `magic.api`, and MAGIC becomes the compiler without `clojure.core` knowing whose compiler it is.
+`clojure.core` calls into the compiler at four entry points, as upstream does: `Compiler.eval`, `Compiler.macroexpand1`, `Compiler.load` and RT's compile path. `Compiler.load` is upstream's loop and passes each form it reads to `Compiler.eval`. The fork routes the other three through `Compiler.Backend`, an `ICompilerBackend` that throws until set. `RT.UseMagicCompiler` sets it to `magic.api/backend`, which `nos` and a MAGIC Unity Editor call at startup and a player never does, and MAGIC becomes the compiler without `clojure.core` knowing whose compiler it is.
 
 Dispatch needs a replacement too, and that is `magic-runtime`. Rather than compiling a delegate per call site, every call site shape exists ahead of time as a generated type, and each site caches the argument types it has already seen. Same idea as the DLR's inline caches, minus the code generation.
 
@@ -163,13 +164,13 @@ Once the tree knows its types, each node needs instructions. `magic.core` holds 
 
 A CLR compiler normally emits by calling `ilg.Emit(OpCodes.Ldstr, "hi")`, and the instruction exists only as a side effect: you cannot hold it, inspect it, or change your mind about it. `mage` makes the same instruction a value. `(il/ldstr "hi")` returns a map, a tree of those maps describes an assembly, and `il/emit!` is the one function that walks the tree and produces bytes. Ramsey calls this symbolic bytecode. It is what lets the compilers return instructions instead of performing them, which is why one can be called in a REPL and read, and why `bb pipeline` can show the IL for a form without running it.
 
-`mage` is built on `System.Reflection.Emit`, the API IL2CPP does not implement. That is not a contradiction. `mage` runs on a developer's machine at build time, under Mono, and never ships in the Unity package. Only the `.clj.dll` it wrote travels to the device, and nothing in that file emits anything. The difference between MAGIC and ClojureCLR is not which API each uses, it is when each runs it.
+`mage` is built on `System.Reflection.Emit`, the API IL2CPP does not implement. That is not a contradiction. `mage` runs on a developer's machine at build time, under Mono, and never reaches a player. Only the `.clj.dll` it wrote travels to the device, and nothing in that file emits anything. The difference between MAGIC and ClojureCLR is not which API each uses, it is when each runs it.
 
 ## Nostrand
 
 Everything so far is unusable on its own.
 
-The compiler is itself compiled Clojure, so something has to load it before any Clojure can run. `clojure.core` ships with its compiler slots empty, so something has to fill them. The CLR has no `clojure` CLI and no dependency resolution either. `nostrand` answers all of that. It is `NostrandMain.exe`, and it is what `nos` runs.
+The compiler is itself compiled Clojure, so something has to load it before any Clojure can run. `clojure.core` ships with its compiler slots empty, so something has to fill them. The CLR has no `clojure` CLI and no dependency resolution either. `nostrand` answers all of that. `NostrandMain.exe` is what `nos` runs; `magic-deps/` holds the Clojure another host can share.
 
 It is written in two languages, and where the line between them falls is the whole story. Everything that has to happen before Clojure works is C#. Everything after it is Clojure.
 
@@ -192,27 +193,27 @@ flowchart TD
     cmd --> a --> b --> c --> d --> e --> f
 ```
 
-The C# half is `Nostrand.cs`. It loads every `.clj.dll` sitting next to `Clojure.dll`, starts the runtime, initialises `clojure.core` and `magic.api`, then fills the compiler slots. Four of them, `*compile-file-fn*`, `*load-file-fn*`, `*eval-form-fn*` and `*macroexpand-1-fn*`, are pointed at `magic.api`. The fifth, `*load-fn*`, is pointed back into `clojure.core`. After those five lines `compile`, `eval` and `load-file` work, and nothing that calls them knows which compiler answered.
+The C# half is `nostrand/Program.cs`. Its `Main` loads every `.clj.dll` sitting next to `Clojure.dll`, starts the runtime, initialises `clojure.core`, then calls `RT.UseMagicCompiler`, which initialises `magic.api` and sets `Compiler.Backend` to `magic.api/backend`. After that line `compile`, `eval` and `load-file` work, and nothing that calls them knows which compiler answered.
 
-The Clojure half is under `nostrand/`. It puts source paths on the load path, reads `deps-clr.edn`/`deps.edn` and fetches git dependencies, defines the tasks, and hosts the REPLs. None of it could have run a moment earlier. [CLR dependency resolution](./clr-dependency-files.md) and [the nos CLI](./nos-cli.md) cover what it does.
+The Clojure half is under `nostrand/nostrand/`, except what another host can share, the `magic.deps.*` namespaces under `magic-deps/`: reading `deps-clr.edn`/`deps.edn` and fetching git dependencies. The rest puts source paths on the load path, finds a task by name, defines the tasks and serves the socket REPLs. None of it could have run a moment earlier. [CLR dependency resolution](./clr-dependency-files.md) and [the nos CLI](./nos-cli.md) cover what it does.
 
-The output directory makes this concrete. `nostrand/bin/Release/net471/` holds `NostrandMain.exe`, `Clojure.dll` and `Magic.Runtime.dll`, and then two kinds of Clojure side by side: 73 compiled `.clj.dll`, and nostrand's own Clojure (`core.clj`, `tasks.clj`, `repl.clj`, the deps code) as plain source.
+The output directory makes this concrete. `nostrand/bin/Release/net471/` holds `NostrandMain.exe`, `Clojure.dll`, `Magic.Runtime.dll` and the compiled `.clj.dll`. No Clojure source at all: nostrand's own (`core.clj`, `tasks.clj`, `repl.clj`, `cli.clj`, the deps code and the rest) ships as the DLLs compiled from it, `nostrand.*.clj.dll` and `magic.deps.*.clj.dll`.
 
 They differ because three separate compilations happen, at three different times.
 
 | What is compiled | When | Where the result goes |
 |---|---|---|
 | the compiler and the stdlib | rarely, during a bootstrap | `nostrand/references/`, committed to git |
-| nostrand's own `.clj` | every `nos` startup | memory only, gone when the process exits |
+| nostrand's own `.clj` | rarely, via `bb build-runtime` | `nostrand/references/`, committed to git |
 | your project | when you run `nos build` | `.clj.dll` next to your sources |
 
-The compiler is a DLL out of necessity: it cannot compile itself into existence, so [the bootstrap](./bootstrap.md) builds it rarely and the result is committed, which is why `references/` is in git. Nostrand's Clojure has no such constraint, because by the time it loads MAGIC is already running, and source is the cheaper form: a committed DLL would need a refresh after every task edit and every compiler change, while a fresh in-memory compile of a thousand lines is fast and can never be stale.
+The compiler is a DLL out of necessity: it cannot compile itself into existence, so [the bootstrap](./bootstrap.md) builds it rarely and the result is committed, which is why `references/` is in git. Nostrand's Clojure is committed for speed instead: compiling it at every startup dominated the runtime of a short `nos` invocation.
 
 ## The Unity package
 
 Unity never compiles Clojure.
 
-You compile first with `nos`, which writes `.clj.dll` into `Assets/Plugins/Magic/`, and Unity loads them as ordinary .NET assemblies. So the package ships a runtime and no compiler.
+You compile first with `nos`, which writes `.clj.dll` into `Assets/Plugins/Magic/`, and Unity loads them into players as ordinary .NET assemblies. So players get a runtime and no compiler. A MAGIC Editor also loads the compiler from `Editor/Compiler/` and makes it the runtime's compiler, so `eval` and loading a `.clj` work there. It loads your namespaces from the `nos build :dev` cache, or from source where the cache has no up-to-date DLL, and never loads what `nos build` wrote, which only players load.
 
 ```mermaid
 flowchart TD
@@ -223,7 +224,7 @@ flowchart TD
         pkg["the package's runtime:<br/>Clojure.dll, Magic.Runtime.dll,<br/>37 stdlib .clj.dll"]
     end
 
-    asm -->|"Play mode in the editor"| play["loaded as they are,<br/>the Cecil rewrite never fires"]
+    pkg -->|"Play mode in a MAGIC editor"| play["loaded as they are,<br/>the Cecil rewrite never fires"]
     asm -->|"editor, when ClojureCLR<br/>is in the project"| coex["every fork .clj.dll imported with<br/>editor loading off"]
     asm -->|"any player build"| pre["Editor/ rewrites every .clj.dll<br/>in place, with Mono.Cecil"]
     pre -->|"Mono backend"| mono["workarounds removed,<br/>packaged as IL"]
@@ -232,7 +233,7 @@ flowchart TD
 
 The two backends in the diagram are Unity's scripting backend setting, chosen per build target. Mono ships the IL to the device and JIT-compiles it there. IL2CPP translates all the IL to C++ at build time and compiles that to a native binary, which is why nothing may be emitted at run time.
 
-The runtime side is small. `Runtime/Magic.Unity.cs` is the `Magic.Unity.Clojure` API that C# scripts call, `Boot`, `Require` and `GetVar`, and `Runtime/magic/` holds the prebuilt runtime plus the whole stdlib. In Play mode no build callback fires, and the assemblies load and run as they are.
+The runtime side is small. `Runtime/Magic.Unity.cs` is the `Magic.Unity.Clojure` API that C# scripts call, `Boot`, `Require`, `Var` and `Deref`, and `Runtime/magic/` holds the prebuilt runtime plus the whole stdlib. In Play mode no build callback fires, and the assemblies load and run as they are.
 
 The editor side mostly exists because IL2CPP rejects IL that MAGIC emits legally. `Editor/MagicPreprocessor.cs` hooks `IPreprocessBuildWithReport`, so on every player build, under either backend, it hands each assembly to `IL2CPPWorkarounds` to be walked with Mono.Cecil. The backend decides what the walk does, not whether it happens: on IL2CPP the workarounds are added, on Mono any left over from a previous IL2CPP build are removed.
 
@@ -240,7 +241,7 @@ Three passes do the work. `EliminateUnreachableInstructions` strips dead IL the 
 
 That rewrite happens in place. `IL2CPPWorkarounds` writes a temporary file, deletes the original and moves the new bytes over it, so after any player build the DLLs in `magic/` are Cecil output rather than compiler output. This is unconditional, and it happens on Mono builds too: reading and writing an assembly with Cecil rebuilds its metadata tables and layout, so the bytes differ even when no instruction changed. Deterministic compilation says nothing about it, because the mutation happens downstream of the compiler. Committing that directory after a build, without restoring it first, ships the wrong bytes. [The bootstrap](./bootstrap.md) covers getting back to a clean state.
 
-A project can also keep ClojureCLR in the editor for hot reload and run MAGIC only in players, which is the default. The package ships both runtimes, MAGIC's fork under `Runtime/magic/` and ClojureCLR under `Runtime/clojure-clr/`, and a define constraint on every shipped DLL decides which set the editor is allowed to load. `Editor/Reload/` holds the hot-reload file watcher, which reloads only when a consumer calls `Poll`. Consumer setup is [Unity integration](./unity-integration.md#choosing-the-editor-runtime).
+The editor runs either MAGIC or ClojureCLR; players always run MAGIC. The package ships both runtimes, MAGIC's fork under `Runtime/magic/` and ClojureCLR under `Runtime/clojure-clr/`, and a define constraint on every shipped DLL decides which set the editor is allowed to load. `Editor/Reload/` holds the hot-reload file watcher, present in both editor runtimes, which reloads only when a consumer calls `Poll`. Consumer setup is [Unity integration](./unity-integration.md#choosing-the-editor-runtime).
 
 ## The example Unity projects
 
@@ -252,7 +253,7 @@ The point is the comparison. `nos dotnet/run-tests` runs the suites under Mono i
 
 [`magic-unity-coexist`](../unity-examples/magic-unity-coexist) shows how to run both compilers in one Unity project, which is what a shipping game actually wants.
 
-The reason is hot reload. MAGIC compiles ahead of time, so changing a function means recompiling and reloading the domain. ClojureCLR loads `.clj` from disk and can redefine a var the moment you save. ClojureCLR in turn cannot ship to iOS, which is the whole reason MAGIC exists. So each runs where it is strong: ClojureCLR drives the editor, MAGIC compiles what players run. The package ships ClojureCLR and its dependencies, the DLR included, so that arrangement is exercised here instead of only inside a consumer project, and it runs headless from a `bb` task.
+Players always run MAGIC, so a project with ClojureCLR in the editor holds both runtimes. The package ships ClojureCLR and its dependencies, the DLR included, so that arrangement is exercised here instead of only inside a consumer project, and it runs headless from a `bb` task.
 
 Making the two share a project also took fixes on the ClojureCLR side, carried by [`flybot-sg/clojure-clr`](https://github.com/flybot-sg/clojure-clr), the maintained 1.11 fork the Unity package embeds.
 
