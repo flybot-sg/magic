@@ -112,20 +112,9 @@ namespace Magic
             return result;
         }
 
-        // https://stackoverflow.com/questions/31173612/type-getenumunderlyingtype-replacement-for-net35
-        static Type GetEnumUnderlyingType(Type t)
-        {
-            if (!t.IsEnum)
-                throw new ArgumentException("Expected Enum type, got " + t.FullName);
-            FieldInfo[] fields = t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (fields == null || fields.Length != 1)
-                throw new ArgumentException("Enum invalid");
-            return fields[0].FieldType;
-        }
-
         static bool MatchesByEnumConversionConversion(Type argumentType, Type parameterType)
             => parameterType.IsEnum
-               && GetEnumUnderlyingType(parameterType) == argumentType;
+               && parameterType.GetEnumUnderlyingType() == argumentType;
 
         static bool MatchesByObjectConversion(Type argumentType, Type parameterType)
             => argumentType == typeof(object)

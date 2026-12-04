@@ -9,7 +9,7 @@ namespace Magic
     // delegates that takes values and return values
     // used unless method return is void (use CallsiteAction* instead) or method
     // is an instance method of a valuetype (use Callsite*Ref instead).
-    // Func exists in newer .NETs but these are backported for .NET 3.5 support
+    // own types because the BCL's Func stops at 16 arguments
     public delegate TResult CallsiteFunc<in T1,out TResult>(T1 arg1);
     public delegate TResult CallsiteFunc<in T1,in T2,out TResult>(T1 arg1, T2 arg2);
     public delegate TResult CallsiteFunc<in T1,in T2,in T3,out TResult>(T1 arg1, T2 arg2, T3 arg3);
