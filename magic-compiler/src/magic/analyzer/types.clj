@@ -414,6 +414,7 @@
             first
             meta
             :tag)
+       (:self-call-tag ast)
        (exact-match-invoke-type ast)
        Object)))
 

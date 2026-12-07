@@ -1502,6 +1502,17 @@
         public-static (enum-or MethodAttributes/Public MethodAttributes/Static)
         recur-target (il/label)
         invoke-method-name (if variadic? "doInvoke" "invoke")
+        self-call? (fn [{:keys [args] :as ast}]
+                     (and (:self-call? ast)
+                          (not variadic?)
+                          (not= System.Void return-type)
+                          (= (count args) (count params))))
+        self-call (fn [{:keys [args] :as ast} cmplrs]
+                    [(interleave
+                      (map #(compile % cmplrs) args)
+                      (map #(convert %1 %2) args param-types))
+                     (il/call ::il/this-method)
+                     (convert-type return-type (ast-type ast))])
         ;; a static body has no this to resolve the fn's self-name to, so a
         ;; method that uses the name as a value must stay an instance method
         emit-static-invoke? (and *direct-linking* (not fn-variadic?) (zero? (count closed-overs))
@@ -1514,6 +1525,11 @@
                            ;; static invokes are never variadic
                            (il/newobj afunction-ctor)
                            (compile* ast compilers)))
+                :invoke (fn fn-static-invoke-compiler
+                          [ast cmplrs]
+                          (if (self-call? ast)
+                            (self-call ast cmplrs)
+                            (invoke-compiler ast cmplrs)))
                 :recur (fn fn-static-recur-compiler
                          [{:keys [exprs]
                            :as   ast} cmplrs]
@@ -1530,6 +1546,11 @@
                                   (param-names name))
                            (local-compiler (update ast :arg-id inc) local-compilers)
                            (compile* ast compilers)))
+                :invoke (fn fn-instance-invoke-compiler
+                          [ast cmplrs]
+                          (if (self-call? ast)
+                            [(il/ldarg-0) (self-call ast cmplrs)]
+                            (invoke-compiler ast cmplrs)))
                 :recur (fn fn-recur-compiler
                          [{:keys [exprs]
                            :as   ast} cmplrs]

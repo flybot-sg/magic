@@ -98,6 +98,27 @@
                      (filter #(= "invokeStatic" (.Name %))
                              (.GetMethods (type self-arity))))]))))))
 
+(deftest typed-self-call
+  (binding [flags/*direct-linking*         true
+            flags/*strongly-typed-invokes* true]
+    (clojure.test/is
+     (= [6765 true]
+        (magic/eval
+         '(do (defn typed-fib ^long [^long n]
+                (if (< n 2) n (+ (typed-fib (- n 1)) (typed-fib (- n 2)))))
+              (typed-fib 20)
+              (let [before (System.GC/GetAllocatedBytesForCurrentThread)
+                    result (typed-fib 20)]
+                [result (< (- (System.GC/GetAllocatedBytesForCurrentThread) before) 1000)])))))
+    (clojure.test/is
+     (= [:done "done" 3]
+        (magic/eval
+         '(do (defn self-in-fn [n] (if (zero? n) :done ((fn [] (self-in-fn (dec n))))))
+              (defn self-in-reify [n]
+                (if (zero? n) "done" (.ToString (reify Object (ToString [_] (self-in-reify (dec n)))))))
+              (defn self-other-arity ([a] (self-other-arity a 1)) ([a b] (+ a b)))
+              [(self-in-fn 3) (self-in-reify 3) (self-other-arity 2)]))))))
+
 (deftest fn-meta-elides-source-position
   (clojure.test/is
    (nil? (magic/eval '(meta (fn [] 1)))))
