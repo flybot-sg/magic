@@ -73,6 +73,18 @@
       (System.Threading.Thread/Sleep 200)
       (clojure.test/is (= [] @seen)))))
 
+(deftest test-future-cancel
+  (testing "a blocked future is interrupted and reports cancelled"
+    (let [f (future (System.Threading.Thread/Sleep 10000) :done)]
+      (clojure.test/is (true? (future-cancel f)))
+      (clojure.test/is (true? (future-cancelled? f)))
+      (clojure.test/is (thrown? clojure.lang.FutureAbortedException @f))))
+  (testing "a finished future cannot be cancelled"
+    (let [f (future :done)]
+      (clojure.test/is (= :done @f))
+      (clojure.test/is (false? (future-cancel f)))
+      (clojure.test/is (false? (future-cancelled? f))))))
+
 ;;; Throwable->map (1.10 shape): conditional :message/:cause, :phase key,
 ;;; declaring-type class symbol. Stack traces differ from ClojureCLR, so we
 ;;; assert explicit values on the stable keys instead of cljclr=magic.
