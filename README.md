@@ -106,7 +106,7 @@ Same `install/nos.sh` line, no Unity needed. Declare the CLR coordinates in a `d
 Consuming MAGIC needs `bash`, `curl`, `tar` and `mono`. Working on it needs:
 
 - [`git`](https://git-scm.com/)
-- [`dotnet`](https://dotnet.microsoft.com/en-us/download) SDK 7 and 8 (what CI installs; the callsite generator targets `net8.0`)
+- [`dotnet`](https://dotnet.microsoft.com/en-us/download) SDK 10 (what CI installs; C# 14 needs it, and the callsite generator targets `net10.0`)
 - [`mono`](https://www.mono-project.com/) (hosts Nostrand at build time)
 - [`bb`](https://github.com/babashka/babashka) (the build tasks stamp the committed DLL timestamps before compiling, so a correct build goes through them)
 

@@ -8,5 +8,7 @@
          the release version lives in InformationalVersion/FileVersion. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
+    <!-- Matches upstream ClojureCLR, so ports need no syntax downgrade. -->
+    <LangVersion>14.0</LangVersion>
   </PropertyGroup>
 </Project>

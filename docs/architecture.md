@@ -80,7 +80,7 @@ flowchart LR
     subgraph mr["magic-runtime"]
         hand["hand-written: Binder, Dispatch,<br/>Magic.Function interfaces"]
         tmpl["5 .mustache templates"]
-        gen["Magic.Runtime.Callsites<br/>net8.0 generator"]
+        gen["Magic.Runtime.Callsites<br/>net10.0 generator"]
         gcs["97 committed .g.cs<br/>one file per shape and arity"]
     end
 
