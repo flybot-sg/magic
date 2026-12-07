@@ -17,8 +17,7 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
-            7.0.x
-            8.0.x
+            10.0.x
 
       - name: Setup Babashka
         uses: turtlequeue/setup-babashka@v1.8.0
