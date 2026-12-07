@@ -244,20 +244,22 @@
     :fn (assoc ast :methods (mapv #(assoc % :fn-variadic? variadic?) methods))
     ast))
 
+(defn- self-local?
+  [self-name {:keys [op local name]}]
+  (and (= :local op) (= :fn local) (= self-name name)))
+
 (defn- self-value-use?
   "True when ast references the local named self-name anywhere but as the
   callee of a direct invoke (a callee's identity is unobservable)."
   [self-name {:keys [op] :as ast}]
-  (letfn [(self-local? [{:keys [op local name]}]
-            (and (= :local op) (= :fn local) (= self-name name)))]
-    (case op
-      :local
-      (self-local? ast)
-      :invoke
-      (boolean (or (some #(self-value-use? self-name %) (:args ast))
-                   (when-not (self-local? (:fn ast))
-                     (self-value-use? self-name (:fn ast)))))
-      (boolean (some #(self-value-use? self-name %) (children ast))))))
+  (case op
+    :local
+    (self-local? self-name ast)
+    :invoke
+    (boolean (or (some #(self-value-use? self-name %) (:args ast))
+                 (when-not (self-local? self-name (:fn ast))
+                   (self-value-use? self-name (:fn ast)))))
+    (boolean (some #(self-value-use? self-name %) (children ast)))))
 
 (defn mark-self-name-as-value
   "Mark fn methods that use the fn's own name as a value. Such a method must
@@ -271,6 +273,32 @@
              (mapv #(assoc % :self-name-as-value? (self-value-use? self-name (:body %)))
                    methods))
       ast)
+    ast))
+
+(defn- mark-self-calls
+  [self-name arity-tags {:keys [op fn args] :as ast}]
+  (let [ast (if (and (= :invoke op)
+                     (self-local? self-name fn)
+                     (contains? arity-tags (count args)))
+              (cond-> (assoc ast :self-call? true)
+                (arity-tags (count args)) (assoc :self-call-tag (arity-tags (count args))))
+              ast)]
+    (if (#{:fn :reify :deftype :proxy} op)
+      ast
+      (update-children ast #(mark-self-calls self-name arity-tags %)))))
+
+(defn tag-self-calls
+  "Mark each invoke of a fn's own fixed arity made in the fn's own method
+  bodies, not in a nested fn or type, with the return hint of that arity."
+  {:pass-info {:walk :any :after #{#'uniquify-locals}}}
+  [{:keys [op local methods] :as ast}]
+  (if-let [self-name (when (= :fn op) (:name local))]
+    (let [arity-tags (into {}
+                           (comp (remove :variadic?)
+                                 (map (fn [{:keys [fixed-arity form]}]
+                                        [fixed-arity (or (-> form first meta :tag) (-> local :meta :tag))])))
+                           methods)]
+      (assoc ast :methods (mapv #(update % :body (partial mark-self-calls self-name arity-tags)) methods)))
     ast))
 
 (defn- arg->binding [init]
@@ -377,6 +405,7 @@
     #'propagate-fn-name
     #'propagate-fn-variadic
     #'mark-self-name-as-value
+    #'tag-self-calls
     #'explicit-const-type})
 
 (def scheduled-passes

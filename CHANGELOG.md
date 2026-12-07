@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Compiler
+- A `defn` that calls itself passes and returns primitives through its hinted arity, and no longer allocates a new fn on each call under direct linking - [#257](https://github.com/flybot-sg/magic/issues/257).
+
 ## v0.14.0 - 2026-12-01
 
 **The Unity Editor hot-reloads saved Clojure on MAGIC, the same compiler as the player.** Set the Editor runtime to MAGIC in Project Settings > MAGIC and run `nos build :dev` once. A save then re-evaluates the file with no restart. ClojureCLR stays in the package as the fallback until the next release.
