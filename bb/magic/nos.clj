@@ -9,7 +9,7 @@
             [magic.log :as log]
             [magic.unity :as unity]))
 
-(def exe "nostrand/bin/Release/net471/NostrandMain.exe")
+(def exe "nostrand/bin/Release/net48/NostrandMain.exe")
 
 (defn check-built!
   "Abort unless the Nostrand binary has been built."

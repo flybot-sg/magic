@@ -49,7 +49,7 @@
   [references-dir
    magic-dir
    compiler-dir
-   "nostrand/bin/Release/net471"])
+   "nostrand/bin/Release/net48"])
 
 (defn touch-dlls!
   "clojure.core/load-one picks between a .clj source and its .clj.dll by

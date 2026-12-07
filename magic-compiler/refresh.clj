@@ -1,6 +1,6 @@
 (ns refresh
   "Recompile committed .clj.dll files from their source and redeploy them to
-   nostrand/references/ and nostrand/bin/Release/net471/. Run after editing a
+   nostrand/references/ and nostrand/bin/Release/net48/. Run after editing a
    source file below.
 
    refresh/stdlib    clojure.*.clj.dll from magic-compiler/src/stdlib/**/*.clj,
@@ -21,7 +21,7 @@
   (:import [System.IO File Path Directory FileInfo StreamReader]))
 
 (def ^:private refs "../nostrand/references")
-(def ^:private bin "../nostrand/bin/Release/net471")
+(def ^:private bin "../nostrand/bin/Release/net48")
 (def ^:private unity "../magic-unity/Runtime/magic")
 (def ^:private unity-compiler "../magic-unity/Editor/Compiler")
 (def ^:private stdlib-root "src/stdlib")

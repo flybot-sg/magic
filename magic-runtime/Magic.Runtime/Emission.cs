@@ -1,7 +1,7 @@
 using System;
 using System.Reflection;
 using System.Reflection.Emit;
-#if NETSTANDARD
+#if NET
 using Lokad.ILPack;
 #endif
 
@@ -11,7 +11,7 @@ namespace Magic
     {
         public static AssemblyBuilder DefineDynamicAssembly(AssemblyName name, AssemblyBuilderAccess access)
         {
-#if NETSTANDARD
+#if NET
             return AssemblyBuilder.DefineDynamicAssembly(name, access);
 #else
             return AppDomain.CurrentDomain.DefineDynamicAssembly(name, access);
@@ -20,7 +20,7 @@ namespace Magic
 
         public static void EmitAssembly(AssemblyBuilder assy, string filename)
         {
-#if NETSTANDARD
+#if NET
             var generator = new AssemblyGenerator();
             generator.GenerateAssembly(assy, filename);
 #else

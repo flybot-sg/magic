@@ -1,11 +1,10 @@
 <Project DefaultTargets="All">
     <PropertyGroup>
-        <NostrandExeNet4x>nostrand/bin/Release/net471/NostrandMain.exe</NostrandExeNet4x>
+        <NostrandExe>nostrand/bin/Release/net48/NostrandMain.exe</NostrandExe>
         <MagicUnityMagicRuntimeDir>magic-unity/Runtime/magic</MagicUnityMagicRuntimeDir>
         <MagicUnityCompilerDir>magic-unity/Editor/Compiler</MagicUnityCompilerDir>
-        <ClojureRuntimeDllNet471>clojure-runtime/bin/Release/net471/Clojure.dll</ClojureRuntimeDllNet471>
-        <ClojureRuntimeDllNetStandard>clojure-runtime/bin/Release/netstandard2.0/Clojure.dll</ClojureRuntimeDllNetStandard>
-        <MagicRuntimeDllNet471>magic-runtime/Magic.Runtime/bin/Release/net471/Magic.Runtime.dll</MagicRuntimeDllNet471>
+        <ClojureRuntimeDll>clojure-runtime/bin/Release/net48/Clojure.dll</ClojureRuntimeDll>
+        <MagicRuntimeDll>magic-runtime/Magic.Runtime/bin/Release/net48/Magic.Runtime.dll</MagicRuntimeDll>
         <NostrandReferences>nostrand/references</NostrandReferences>
         <MagicBootstrap>magic-compiler/bootstrap</MagicBootstrap>
     </PropertyGroup>
@@ -29,13 +28,13 @@
         <Exec WorkingDirectory="nostrand" Command="dotnet build -c Release" />
     </Target>
     <Target Name="Magic" DependsOnTargets="Nostrand" Condition="!Exists('$(MagicBootstrap)')">
-        <Exec WorkingDirectory="magic-compiler" Command="mono ../$(NostrandExeNet4x) build/bootstrap" EnvironmentVariables="clojure.main.report=stderr" />
+        <Exec WorkingDirectory="magic-compiler" Command="mono ../$(NostrandExe) build/bootstrap" EnvironmentVariables="clojure.main.report=stderr" />
     </Target>
     <Target Name="MagicUnity" DependsOnTargets="Magic">
         <Copy SourceFiles="@(MagicRuntimeBinaries)" DestinationFolder="$(MagicUnityMagicRuntimeDir)" />
         <Copy SourceFiles="@(MagicCompilerBinaries)" DestinationFolder="$(MagicUnityCompilerDir)" />
-        <Copy SourceFiles="$(ClojureRuntimeDllNet471)" DestinationFolder="$(MagicUnityMagicRuntimeDir)" />
-        <Copy SourceFiles="$(MagicRuntimeDllNet471)" DestinationFolder="$(MagicUnityMagicRuntimeDir)" />
+        <Copy SourceFiles="$(ClojureRuntimeDll)" DestinationFolder="$(MagicUnityMagicRuntimeDir)" />
+        <Copy SourceFiles="$(MagicRuntimeDll)" DestinationFolder="$(MagicUnityMagicRuntimeDir)" />
     </Target>
     <Target Name="Bootstrap" DependsOnTargets="Magic">
         <Copy SourceFiles="@(MagicAllBinaries)" DestinationFolder="$(NostrandReferences)" />
