@@ -105,7 +105,7 @@ With no target, MSBuild runs the project's `DefaultTargets`, `All`: `Clean`, the
 ```bash
 bb outdated         # GitHub Actions via antq, NuGet via dotnet list package
 bb verify-dist      # every shipped artifact is present and `nos version` runs
-bb release-tarball  # build, stage bin/Release/net471, tar, extract it again and run nos version
+bb release-tarball  # build, stage bin/Release/net48, tar, extract it again and run nos version
 bb tag              # verify-dist, then tag from version.edn and push
 ```
 

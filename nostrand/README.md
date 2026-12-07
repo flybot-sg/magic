@@ -42,10 +42,10 @@ $ nos repl
 user=>
 
 $ nos where
-/Users/me/.local/nostrand/net471
+/Users/me/.local/nostrand/net48
 
 $ nos where Clojure.dll
-/Users/me/.local/nostrand/net471/Clojure.dll
+/Users/me/.local/nostrand/net48/Clojure.dll
 ```
 
 ## The deps file

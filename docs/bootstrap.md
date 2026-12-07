@@ -49,7 +49,7 @@ Three directories hold committed `.clj.dll`, and two of them hold a compiler.
 | `magic-unity/Runtime/magic/` | the same stdlib `.clj.dll`, plus `Clojure.dll` and `Magic.Runtime.dll` | Unity, at play time and in players |
 | `magic-unity/Editor/Compiler/` | the compiler and its analyzer dependency, and the `magic.deps.*` | a MAGIC Editor only, never a player |
 
-A fourth copy exists and is not committed: `nostrand/bin/Release/net471/`. `NostrandMain.csproj` lists `references/*.dll`, so building the host copies them all there, next to `NostrandMain.exe`. That is the set a running `nos` actually loads, and `references/` is the source of truth that feeds it.
+A fourth copy exists and is not committed: `nostrand/bin/Release/net48/`. `NostrandMain.csproj` lists `references/*.dll`, so building the host copies them all there, next to `NostrandMain.exe`. That is the set a running `nos` actually loads, and `references/` is the source of truth that feeds it.
 
 `nos` loads them at startup (`nostrand/Program.cs`), every `*.clj.dll` beside `Clojure.dll`, and `RT.UseMagicCompiler` sets `Compiler.Backend` to `magic.api/backend` ([Nostrand](./architecture.md#nostrand)).
 
@@ -121,7 +121,7 @@ Four tasks write committed DLLs, and each owns a different slice of `references/
 
 Use `bb build` after a fresh clone, when there is no host to run yet. Use `bb bootstrap` for compiler work, which is most of the time. The forwarded arguments are how the `sparse-case` pass below is requested.
 
-`bb refresh-stdlib` owns every namespace under `magic-compiler/src/stdlib/**/*.clj` outside the `clojure.core` family, and is what to run after editing one. It recompiles them and copies each into `references/`, the host's `bin/Release/net471/`, and `magic/` in one go. When a namespace fails to compile it deploys nothing and exits non-zero, so a partial refresh cannot pass for a complete one.
+`bb refresh-stdlib` owns every namespace under `magic-compiler/src/stdlib/**/*.clj` outside the `clojure.core` family, and is what to run after editing one. It recompiles them and copies each into `references/`, the host's `bin/Release/net48/`, and `magic/` in one go. When a namespace fails to compile it deploys nothing and exits non-zero, so a partial refresh cannot pass for a complete one.
 
 `bb refresh-nostrand` owns the rest, under `nostrand/nostrand/**/*.clj` and `magic-deps/magic/deps/*.clj`, and behaves the same. Prefer `bb build-runtime`, which rebuilds the host first.
 

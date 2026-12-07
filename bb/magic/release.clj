@@ -27,7 +27,7 @@
   ;; `nos version` boots the whole runtime, so a missing launcher,
   ;; runtime DLL or stdlib .clj.dll exits non-zero.
   (println "Running nos version:")
-  (shell "nostrand/bin/Release/net471/nos" "version"))
+  (shell "nostrand/bin/Release/net48/nos" "version"))
 
 (defn release-tarball! []
   (let [dist-name (str "nostrand-v" (version) "-mono")
@@ -37,9 +37,9 @@
     (fs/delete-tree staging)
     (fs/delete-tree smoke-dir)
     (fs/create-dirs staging)
-    ;; bin/Release/net471/ is self-contained: nos launcher, NostrandMain.exe,
+    ;; bin/Release/net48/ is self-contained: nos launcher, NostrandMain.exe,
     ;; runtime DLLs, and all .clj.dll including nostrand's own.
-    (shell "cp" "-R" "nostrand/bin/Release/net471/." (str staging "/"))
+    (shell "cp" "-R" "nostrand/bin/Release/net48/." (str staging "/"))
     (shell {:dir "target"} "tar" "czf" (str dist-name ".tar.gz") dist-name)
     (println "Wrote" tarball)
     (println "Smoke: extract + run nos version")
