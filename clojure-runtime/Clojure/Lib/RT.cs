@@ -3887,45 +3887,8 @@ namespace clojure.lang
                 }
             }
 
-            // Search by simple type name (slow path).
-            // At some point this became a no-op unless running on Mono, so I restricted it to that.
-            if (IsRunningOnMono)
-            {
-                List<Type> candidateTypes = [];
-                foreach (Assembly assy1 in loadedAssemblies)
-                {
-                    Type t1 = null;
-
-                    if (!assy1.IsDynamic)
-                    {
-                        try
-                        {
-                            foreach (Type tt in assy1.GetTypes())
-                            {
-                                if (tt.Name.Equals(p))
-                                {
-                                    t1 = tt;
-                                    break;
-                                }
-                            }
-                        }
-                        catch (System.Reflection.ReflectionTypeLoadException)
-                        {
-                        }
-                    }
-
-
-                    if (t1 != null && !candidateTypes.Contains(t1))
-                    {
-                        candidateTypes.Add(t1);
-                    }
-                }
-
-                if (candidateTypes.Count == 1)
-                {
-                    return candidateTypes[0];
-                }
-            }
+            // Upstream scans every loaded type for a matching short name here, on Mono only.
+            // MAGIC drops it: a bare name resolves through imports alone, on every runtime.
 
             //// Handle generic types and array types.
             //if (p.IndexOfAny(_triggerTypeChars) != -1)
