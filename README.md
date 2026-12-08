@@ -144,7 +144,7 @@ Compilation is deterministic: rebuilding unchanged sources reproduces the commit
 
 ### Testing
 
-`bb test` runs the compiler suite, `magic-compiler/test/magic/test/*.clj`, entered through the `test/all` var in [magic-compiler/test.clj](magic-compiler/test.clj). Pass namespace names to run a subset. Downstream projects run `nos test` instead ([the `nos` CLI](./docs/nos-cli.md)).
+`bb test` runs the compiler suite, `magic-compiler/test/magic/test/*.clj`, entered through the `test/all` var in [magic-compiler/test.clj](magic-compiler/test.clj). Pass namespace names to run a subset. Downstream projects run `nos test` instead ([the `nos` CLI](./docs/nos-cli.md)). `bb test-runtime` runs the C# tests in [clojure-runtime/Csharp.Tests](clojure-runtime/Csharp.Tests), ported with upstream ClojureCLR's code.
 
 The suite runs with the production flags off, bar a few direct-linking cases in `magic.test.fn`, so it tells you little about how a compiler change behaves under `*direct-linking*` and `*strongly-typed-invokes*` ([what they change](./docs/nos-cli.md#compiler-flags)); build a real consumer project as well. AOT-only bugs need a real Unity build: [magic-unity-smoke](./unity-examples/magic-unity-smoke) drives MAGIC's output through IL2CPP and reports pass/fail in the built player. Run it by hand on the verified Unity version after touching the compiler, the runtimes, or `magic-unity`.
 
