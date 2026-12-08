@@ -90,3 +90,9 @@
          (compile-error-cause '(deftype Absent []
                                  clojure.lang.Counted
                                  (nonexistent [_] 1))))))
+
+(deftest redefined-type-resolves-to-the-newest
+  (m/eval '(deftype RedefBox [a]))
+  (m/eval '(deftype RedefBox [a b]))
+  (let [t (symbol (str (namespace-munge *ns*) ".RedefBox"))]
+    (is (= 2 (m/eval (list '.-b (list 'new t 1 2)))))))

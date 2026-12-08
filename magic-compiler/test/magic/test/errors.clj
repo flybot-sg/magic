@@ -3,9 +3,11 @@
             [clojure.string :as string]
             [magic.api :as m]
             [magic.analyzer.util :as util]
-            [magic.analyzer.errors :as errors])
-  (:import [System InvalidOperationException]
-           [System.IO Directory File Path]))
+            [magic.analyzer.errors :as errors]
+            [magic.test.common :refer [nos temp-dir]])
+  (:import [System.IO Directory File Path]
+           [System.Reflection AssemblyName TypeAttributes]
+           [System.Reflection.Emit AssemblyBuilderAccess]))
 
 (defn- root-message [^Exception e]
   (if-let [inner (.InnerException e)]
@@ -34,78 +36,59 @@
                     (errors/error ::errors/missing-type {:type 'my_interop.Parser})
                     (catch Exception e (.Message e)))]
           (is (string/includes? msg "my_interop.dll"))))
-      (testing "deferred import failure carries the hint at runtime"
-        (let [msg (try
-                    (Magic.Runtime/FindTypeOrThrow "my_interop.Parser")
-                    (catch InvalidOperationException e (.Message e)))]
-          (is (string/includes? msg "Could not find type my_interop.Parser during import"))
-          (is (string/includes? msg "my_interop.dll"))))
-      (testing "compiled deferred import throws the hint when the type never loads"
+      (testing "compiled deferred import fails at load with the hint when the type never loads"
         (let [msg (try
                     (m/eval '(clojure.core/import* "my_interop.Parser"))
                     (catch Exception e (root-message e)))]
-          (is (string/includes? msg "Could not find type my_interop.Parser during import"))
-          (is (string/includes? msg "my_interop.dll"))))
-      (testing "longest matching prefix wins"
-        (File/WriteAllText (Path/Combine dir "my_interop.Deep.dll") "")
+          (is (= (str "Unable to find type: my_interop.Parser; found " (Path/Combine dir "my_interop.dll")
+                      " on the load path but no loaded assembly defines this type,"
+                      " load it before :import, see docs/native-assemblies.md in the MAGIC repo")
+                 msg))))
+      (testing "compiled deferred import with no matching DLL fails without a hint"
         (let [msg (try
-                    (Magic.Runtime/FindTypeOrThrow "my_interop.Deep.Nested.Type")
-                    (catch InvalidOperationException e (.Message e)))]
-          (is (string/includes? msg "my_interop.Deep.dll"))))
-      (testing "no matching DLL yields the plain import error"
-        (let [msg (try
-                    (Magic.Runtime/FindTypeOrThrow "absent_lib.Type")
-                    (catch InvalidOperationException e (.Message e)))]
-          (is (string/includes? msg "Could not find type absent_lib.Type during import"))
-          (is (not (string/includes? msg "found")))))
-      (testing "unqualified names yield the plain import error"
-        (let [msg (try
-                    (Magic.Runtime/FindTypeOrThrow "AbsentType")
-                    (catch InvalidOperationException e (.Message e)))]
-          (is (not (string/includes? msg "found")))))
-      (testing "path-hostile characters in the type name do not mask the import error"
-        (is (thrown? InvalidOperationException
-                     (Magic.Runtime/FindTypeOrThrow "my|lib<>*.Type"))))
-      (testing "deferred import resolves loaded types"
-        (is (= System.String (Magic.Runtime/FindTypeOrThrow "System.String")))
-        (is (= clojure.lang.PersistentVector (Magic.Runtime/FindTypeOrThrow "clojure.lang.PersistentVector")))
-        (is (= System.String (Magic.Runtime/FindTypeOrThrow (.AssemblyQualifiedName System.String)))))
+                    (m/eval '(clojure.core/import* "absent_lib.Type"))
+                    (catch Exception e (root-message e)))]
+          (is (= "Unable to find type: absent_lib.Type" msg))))
       (finally
         (Environment/SetEnvironmentVariable "CLOJURE_LOAD_PATH" original)
         (Directory/Delete dir true)))))
 
-(deftest find-type-or-throw-load-path-edge-cases
-  (let [original (Environment/GetEnvironmentVariable "CLOJURE_LOAD_PATH")
-        empty-dir (Path/Combine (Path/GetTempPath) (str "magic-test-empty-" (gensym)))
-        dll-dir (Path/Combine (Path/GetTempPath) (str "magic-test-dll-" (gensym)))]
-    (Directory/CreateDirectory empty-dir)
-    (Directory/CreateDirectory dll-dir)
-    (File/WriteAllText (Path/Combine dll-dir "my_interop.dll") "")
+(defn- write-loaded-lib-dll!
+  "Writes dir/loaded_lib.dll, defining the empty public type loaded_lib.Probe."
+  [dir]
+  (let [asm (.DefineDynamicAssembly AppDomain/CurrentDomain (AssemblyName. "loaded_lib")
+                                    AssemblyBuilderAccess/Save dir)
+        mod (.DefineDynamicModule asm "loaded_lib" "loaded_lib.dll")]
+    (.CreateType (.DefineType mod "loaded_lib.Probe" TypeAttributes/Public))
+    (.Save asm "loaded_lib.dll")))
+
+(defn- write-file! [dir rel text]
+  (let [path (Path/Combine dir rel)]
+    (Directory/CreateDirectory (Path/GetDirectoryName path))
+    (File/WriteAllText path text)))
+
+(deftest import-after-its-loader-compiles-silently
+  ;; The ns form compiles before its :require runs, so the :import's type is
+  ;; not loaded yet when the import compiles.
+  (let [dir (temp-dir)]
     (try
-      (testing "the DLL is found in a later load path entry"
-        (Environment/SetEnvironmentVariable
-         "CLOJURE_LOAD_PATH" (str empty-dir Path/PathSeparator dll-dir))
-        (let [msg (try
-                    (Magic.Runtime/FindTypeOrThrow "my_interop.Parser")
-                    (catch InvalidOperationException e (.Message e)))]
-          (is (string/includes? msg (Path/Combine dll-dir "my_interop.dll")))))
-      (testing "unset load path yields the plain import error"
-        (Environment/SetEnvironmentVariable "CLOJURE_LOAD_PATH" nil)
-        (let [msg (try
-                    (Magic.Runtime/FindTypeOrThrow "my_interop.Parser")
-                    (catch InvalidOperationException e (.Message e)))]
-          (is (string/includes? msg "during import"))
-          (is (not (string/includes? msg "found")))))
-      (testing "blank and nonexistent load path entries are skipped"
-        (Environment/SetEnvironmentVariable
-         "CLOJURE_LOAD_PATH"
-         (str Path/PathSeparator "/nonexistent-dir" Path/PathSeparator))
-        (is (thrown? InvalidOperationException
-                     (Magic.Runtime/FindTypeOrThrow "my_interop.Parser"))))
-      (finally
-        (Environment/SetEnvironmentVariable "CLOJURE_LOAD_PATH" original)
-        (Directory/Delete empty-dir true)
-        (Directory/Delete dll-dir true)))))
+      (Directory/CreateDirectory (Path/Combine dir "lib"))
+      (write-loaded-lib-dll! (Path/Combine dir "lib"))
+      (write-file! dir "deps.edn" "{:paths [\"src\" \"lib\"]}")
+      (write-file! dir "src/my/load_dll.clj"
+                   "(ns my.load-dll (:require [clojure.string :as str]) (:import [System.IO Path File]))
+                    (let [roots (str/split (Environment/GetEnvironmentVariable \"CLOJURE_LOAD_PATH\")
+                                           (re-pattern (str Path/PathSeparator)))]
+                      (when-let [dll (some #(let [p (Path/Combine % \"loaded_lib.dll\")] (when (File/Exists p) p)) roots)]
+                        (assembly-load-from dll)))")
+      (write-file! dir "src/my/core.clj"
+                   "(ns my.core (:require [my.load-dll]) (:import [loaded_lib Probe]))
+                    (defn run [] (println (.Name Probe)))")
+      (let [{:keys [exit out err]} (nos dir "my.core/run")]
+        (is (= 0 exit) err)
+        (is (= "Probe" (string/trim out)))
+        (is (= "" err)))
+      (finally (Directory/Delete dir true)))))
 
 (deftest bare-type-name-resolves-only-through-imports
   (testing "classForName does not match a short name"

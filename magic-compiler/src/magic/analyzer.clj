@@ -15,9 +15,10 @@
 (defn desugar-host-expr [form env]
   (cond
    (symbol? form)
-   (let [target (types/resolve (namespace form))]
+   (let [target (when-let [ns (namespace form)]
+                  (when-not (resolve-ns (symbol ns) env)
+                    (types/resolve ns)))]
      (if (and target
-              (not (resolve-ns (symbol (namespace form)) env))
               (types/resolve target))       ;; Class/field
        (with-meta (list '. target (symbol (str "-" (symbol (name form))))) ;; transform to (. Class -field)
          (meta form))
@@ -46,8 +47,9 @@
                                          (first args) args))  ;; a method call or a field access
               (meta form)))
 
-          (and (types/resolve opns)
-               (not (resolve-ns (symbol opns) env))) ; (class/field ..)
+          (and opns
+               (not (resolve-ns (symbol opns) env))
+               (types/resolve opns)) ; (class/field ..)
           (let [target (types/resolve opns)
                 op (symbol opname)]
             (with-meta (list '. target (if (zero? (count expr))

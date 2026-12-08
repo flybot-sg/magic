@@ -122,7 +122,7 @@ It works, and for a single importing namespace there is nothing wrong with it. T
 Nothing warns you in advance. The `:import` fails when it runs, and MAGIC's error names the DLL it spotted on the load path:
 
 ```
-System.InvalidOperationException: Could not find type my_lib.MyParser during import; found /path/to/my-lib/src_classes/my_lib.dll on the load path but no loaded assembly defines this type, load it before :import, see docs/native-assemblies.md in the MAGIC repo
+clojure.lang.TypeNotFoundException: Unable to find type: my_lib.MyParser; found /path/to/my-lib/src_classes/my_lib.dll on the load path but no loaded assembly defines this type, load it before :import, see docs/native-assemblies.md in the MAGIC repo
 ```
 
 Under `nos build` and `nos test` this surfaces while the namespace compiles, and for a consumer it surfaces at `require`.

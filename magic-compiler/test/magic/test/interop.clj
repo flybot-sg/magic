@@ -86,3 +86,6 @@
   (clojure.test/is
    (= [true 42] (m/eval '(let [r (long 0)]
                            [(Int64/TryParse "42" (by-ref ^long r)) r])))))
+
+(deftest generic-type-over-another-assemblys-array-resolves
+  (clojure.test/is (= 0 (m/eval '(.Count (|System.Collections.Generic.List`1[clojure.lang.Keyword[]]|.))))))
