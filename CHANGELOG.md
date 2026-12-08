@@ -9,6 +9,7 @@
 - `Clojure.dll` and `Magic.Runtime.dll` target .NET Framework 4.8 instead of 4.7.1, so `nos` needs Mono 6.x - [#258](https://github.com/flybot-sg/magic/issues/258).
 - `future-cancel` no longer throws on .NET 5+ and IL2CPP. As on the JVM, it cancels only a blocked future - [#259](https://github.com/flybot-sg/magic/issues/259).
 - `sys-func` and `sys-action` resolve a short type name through the namespace's imports, so an ambiguous name such as `Timer` no longer breaks the delegate - [#254](https://github.com/flybot-sg/magic/issues/254).
+- **Breaking:** on Mono, `RT.classForName` no longer resolves an unimported short type name, following Clojure JVM and ClojureCLR - [#254](https://github.com/flybot-sg/magic/issues/254).
 
 ## v0.14.0 - 2026-12-01
 

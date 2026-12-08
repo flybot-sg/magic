@@ -107,6 +107,22 @@
         (Directory/Delete empty-dir true)
         (Directory/Delete dll-dir true)))))
 
+(deftest bare-type-name-resolves-only-through-imports
+  (testing "classForName does not match a short name"
+    (is (nil? (clojure.lang.RT/classForName "Stopwatch"))))
+  (testing "an unimported short name is a missing type"
+    (is (= "Unable to resolve type hint Stopwatch while analyzing form s"
+           (try (m/eval '(fn [^Stopwatch s] (.IsRunning s)))
+                (catch Exception e (root-message e)))))
+    (is (= "Could not invoke zero arity member `GetConstructors` on target null."
+           (try (m/eval '(Stopwatch.))
+                (catch Exception e (root-message e)))))
+    (is (= "No compiler for :maybe-host-form"
+           (try (m/eval '(Stopwatch/StartNew))
+                (catch Exception e (root-message e))))))
+  (testing "the full name resolves"
+    (is (false? (m/eval '(.IsRunning (System.Diagnostics.Stopwatch.)))))))
+
 (deftest constant-without-print-dup
   (testing "unembeddable constant fails at compile time naming print-dup"
     (let [msg (try
