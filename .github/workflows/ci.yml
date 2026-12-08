@@ -32,3 +32,6 @@ jobs:
 
     - name: Test
       run: bb test
+
+    - name: Test clojure-runtime
+      run: bb test-runtime

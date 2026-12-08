@@ -107,6 +107,10 @@
            (apply nos/nos! "test/run" *command-line-args*)
            (nos/nos! "test/all"))}
 
+  test-runtime
+  {:doc "Run clojure-runtime's C# tests (clojure-runtime/Csharp.Tests)."
+   :task (shell "dotnet test" "clojure-runtime/Csharp.Tests")}
+
   dev-callsites
   {:doc "After editing magic-runtime/Magic.Runtime.Callsites/*.mustache: regen the .g.cs, then rebuild the runtimes.
          A C# edit with no template change is just `bb build-runtime`."
