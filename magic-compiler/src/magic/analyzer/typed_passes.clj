@@ -42,7 +42,7 @@
            (enum-or MethodAttributes/Public MethodAttributes/Virtual MethodAttributes/Abstract)
            (resolve-type return)
            (into-array Type (mapv resolve-type args)))))
-      (.CreateType gen-interface-type)
+      (clojure.lang.Compiler/RegisterDuplicateType (.CreateType gen-interface-type))
       (assoc ast :gen-interface-type gen-interface-type))
     ast))
 

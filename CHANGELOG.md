@@ -4,6 +4,9 @@
 
 ### Compiler
 - A `defn` that calls itself passes and returns primitives through its hinted arity, and no longer allocates a new fn on each call under direct linking - [#257](https://github.com/flybot-sg/magic/issues/257).
+- A type name resolves to the newest definition of a redefined `deftype` or `defrecord` - [#253](https://github.com/flybot-sg/magic/issues/253).
+- A generic type whose type arguments live in another assembly compiles, such as ``List`1[clojure.lang.Keyword]``. Before, it failed with a `NullReferenceException`.
+- **Breaking:** a deferred `:import` that fails throws `TypeNotFoundException`, still with the unloaded-DLL hint. Before, it threw `InvalidOperationException` - [#253](https://github.com/flybot-sg/magic/issues/253).
 
 ### Runtime
 - `Clojure.dll` and `Magic.Runtime.dll` target .NET Framework 4.8 instead of 4.7.1, so `nos` needs Mono 6.x - [#258](https://github.com/flybot-sg/magic/issues/258).

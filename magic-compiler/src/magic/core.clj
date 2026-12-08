@@ -2102,7 +2102,7 @@
               {::il/type-builder reify-type}
               [closed-over-fields ctor meta-ctor (ordered-method-ils methods*)
                (iobj-implementation meta-il meta-field meta-ctor closed-over-field-map)]))
-    (.CreateType reify-type)))
+    (doto (.CreateType reify-type) clojure.lang.Compiler/RegisterDuplicateType)))
 
 (defn reify-compiler [{:keys [closed-overs reify-type meta] :as ast} compilers]
   (compile-reify-type ast compilers)
@@ -2293,7 +2293,7 @@
                                 fields))
     (when defrecord?
       (compile-defrecord-create ctx' deftype-type (drop-last 4 fields) ctor))
-    (.CreateType deftype-type)
+    (clojure.lang.Compiler/RegisterDuplicateType (.CreateType deftype-type))
     [(when-not defrecord?
        [(compile positional-factory compilers)
         (il/pop)])
@@ -2332,10 +2332,8 @@
    (if-let [t (types/resolve class-name)]
      [(il/ldtoken t)
       (il/call (interop/method Type "GetTypeFromHandle" RuntimeTypeHandle))]
-     ;; FindTypeOrThrow computes the unloaded-DLL hint at runtime; baked into
-     ;; an ldstr here it would make the bytes machine-dependent.
      [(il/ldstr class-name)
-      (il/call (interop/method Magic.Runtime "FindTypeOrThrow" String))])
+      (il/call (interop/method Magic.Runtime "ClassForNameE" String))])
    (il/call (interop/method clojure.lang.Namespace "importClass" Type))])
 
 (defn tagged-compiler

@@ -6,8 +6,7 @@
              [reflection :refer [find-method]]]
             [magic.flags :refer [*strongly-typed-invokes*]]
             [magic.emission :refer [*module*]])
-  (:import Magic.Runtime
-           [System Double Single 
+  (:import [System Double Single 
             Int16 Int32 Int64
             UInt16 UInt32 UInt64
             IntPtr UIntPtr Char
@@ -70,8 +69,6 @@
    "decimals" System.Decimal|[]|
    "strings"  System.String|[]|})
 
-(def cached-ns-imports ns-imports)
-
 (defn- protocol-interface?
   "True when interface t belongs to a protocol named by the simple tag. Such a
   hint must not narrow: extend/extend-protocol types are not instances of the
@@ -106,9 +103,9 @@
                             (or (.GetType *module* qualified-name) (.GetType *module* name)))
                           (catch ArgumentException e
                             nil)))
-                   (Runtime/FindType t)
-                   (and ns
-                        (get (cached-ns-imports ns) (symbol t))))]
+                   (let [m (and ns (.GetMapping (the-ns ns) (symbol t)))]
+                     (when (instance? Type m) m))
+                   (clojure.lang.RT/classForName t))]
            ;; A protocol hint resolves to the protocol's generated interface, but
            ;; extend-protocol types do not implement it. Keep the value as Object
            ;; so it dispatches through the protocol fn, like stock Clojure.
