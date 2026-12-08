@@ -3641,6 +3641,9 @@ namespace clojure.lang
 
         static readonly char[] _triggerTypeChars = new char[] { '`', ','};
 
+        // wip: stands in until upstream's classForName is ported
+        internal static Type classForName(string p, Namespace ns, bool canCallClrTypeSpec) => classForName(p);
+
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static Type classForName(string p)
         {
