@@ -40,23 +40,61 @@ namespace clojure.lang
 
 //         #endregion
 
-//         #region Duplicate types
+        #region Duplicate types
 
-//         static Dictionary<String, Type> _duplicateTypeMap = new Dictionary<string, Type>();
+        // RegisterDuplicateType is public, internal upstream: MAGIC's compiler calls it.
+        static readonly Dictionary<String, Type> _evalTypeMap = [];
+        static readonly Dictionary<String, Type> _compilerTypeMap = [];
 
-//         internal static void RegisterDuplicateType(Type type)
-//         {
-//             _duplicateTypeMap[type.FullName] = type;
-//         }
+#if NETFRAMEWORK
 
-//         internal static Type FindDuplicateType(string typename)
-//         {
-//             Type type;
-//             _duplicateTypeMap.TryGetValue(typename, out type);
-//             return type;
-//         }
+        // preserve the original versions of these methods under NETFRAMEWORK.
+        // Otherwise, we viodate the tests of CLJ-979 in test_clojure/compilation2.
+        // This may be unavoidable in .Net 9.0 and later.
 
-//         #endregion
+        public static void RegisterDuplicateType(Type type)
+        {
+            _evalTypeMap[type.FullName] = type;
+        }
+
+        internal static Type FindDuplicateType(string typename)
+        {
+            _evalTypeMap.TryGetValue(typename, out Type type);
+            return type;
+        }
+
+        internal static Type FindDuplicateCompiledType(string typename) => null;
+
+#else
+        public static void RegisterDuplicateType(Type type)
+        {
+            if (Compiler.IsCompiling)
+                _compilerTypeMap[type.FullName] = type;
+            else
+                _evalTypeMap[type.FullName] = type;
+        }
+
+        internal static Type FindDuplicateType(string typename)
+        {
+            if (Compiler.IsCompiling && _compilerTypeMap.TryGetValue(typename, out Type compiledType))
+            { return compiledType; }
+
+            _evalTypeMap.TryGetValue(typename, out Type type);
+
+            return type;
+        }
+
+        internal static Type FindDuplicateCompiledType(string typename)
+        {
+            if (_compilerTypeMap.TryGetValue(typename, out Type compiledType))
+                return compiledType;
+            else
+                return null;
+        }
+
+#endif
+
+        #endregion
         
         #region Symbols
 
@@ -203,7 +241,7 @@ namespace clojure.lang
         // The backend's eval compiles a load's forms into one module it keeps here.
         // Upstream's load binds it to one process-wide GenContext, EvalContext, instead.
         public static readonly Var CompilerContextVar = Var.create(null).setDynamic();
-//         internal static readonly Var CompilerActiveVar = Var.create(false).setDynamic();
+        internal static readonly Var CompilerActiveVar = Var.create(false).setDynamic();
         
 //         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2211:NonConstantFieldsShouldNotBeVisible")]  
 //         public static Var CompilerOptionsVar;
@@ -1503,10 +1541,7 @@ namespace clojure.lang
 //             _evalContext = CreateEvalContext("eval" + (_saveId++).ToString(), false);
 //         }
 
-//         public static bool IsCompiling
-//         {
-//             get { return RT.booleanCast(CompilerActiveVar.deref()); }
-//         }
+        public static bool IsCompiling => RT.booleanCast(CompilerActiveVar.deref());
 
 //         public static bool IsCompilingDefType
 //         {
