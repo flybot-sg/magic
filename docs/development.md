@@ -4,7 +4,7 @@
 
 ## Start from the edit
 
-Find the file you touched, run the task on its row, then `bb test`.
+Find the file you touched, run the task on its row, then `bb test` (plus `bb test-runtime` after C# in `clojure-runtime/`).
 
 | You changed | Run | Runs |
 |---|---|---|
@@ -45,7 +45,10 @@ bb bootstrap :spells '[magic.spells.sparse-case/sparse-case]'
 ```bash
 bb test                                    # the whole suite
 bb test magic.test.fn magic.test.reify     # just these namespaces
+bb test-runtime                            # clojure-runtime's C# tests
 ```
+
+`bb test-runtime` runs `dotnet test` on `clojure-runtime/Csharp.Tests`, the NUnit tests ported with upstream ClojureCLR's code (type-name parsing and lookup). The test project targets `net10.0` only.
 
 `nos test` turns `*direct-linking*` and `*strongly-typed-invokes*` off so `with-redefs` can still rebind calls ([what they change](./nos-cli.md#compiler-flags)). Only `magic.test.fn` binds direct linking back on, for named-fn self-reference, and nothing covers strongly-typed invokes, so build a real consumer project after a compiler change. IL2CPP-only failures need [magic-unity-smoke](../unity-examples/magic-unity-smoke), and editor coexistence needs `bb coexist-noise`.
 
