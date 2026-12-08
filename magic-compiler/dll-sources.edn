@@ -42,7 +42,7 @@
  clojure.walk {:source "magic-compiler/src/stdlib/clojure/walk.clj", :sha256 "3dcae5221cae67f13a69c3ff02de6021c3a87cbc1a6b7ee9bc4fc84c8bef877b"}
  clojure.zip {:source "magic-compiler/src/stdlib/clojure/zip.clj", :sha256 "b16e741a48aba671d437e94da04839dbeaf2dcff4c0c0c4b1c51f3de4c386276"}
  mage.core {:source "mage/src/mage/core.clj", :sha256 "4f9e615a01401f1e5b24c58e884ab981af80ef9f14afd2fd0e937138c51c8177"}
- magic.analyzer {:source "magic-compiler/src/magic/analyzer.clj", :sha256 "011b9a71f432d6632c35fd2a29a5462b0ec401714e63926160bddbaf39ab013d"}
+ magic.analyzer {:source "magic-compiler/src/magic/analyzer.clj", :sha256 "21b21ceb2acb546956c8d39902eebce4bbdd205284dbaaaabfa4a643f95524cd"}
  magic.analyzer.analyze_host_forms {:source "magic-compiler/src/magic/analyzer/analyze_host_forms.clj", :sha256 "1dbbb4208265896fc7c146c1bef63af78b3d097384b1f8ca6ccfc1869e3eb20d"}
  magic.analyzer.binder {:source "magic-compiler/src/magic/analyzer/binder.clj", :sha256 "bfb28ea9f585912fed8251f7e3ca95df69562af32af8790de9712bd5948536d1"}
  magic.analyzer.collect_closed_overs {:source "magic-compiler/src/magic/analyzer/collect_closed_overs.clj", :sha256 "8eb887d4e3c5503d00c0c05fb7f04aeaee878a31023ca757e8f736021d27824a"}
@@ -54,13 +54,13 @@
  magic.analyzer.novel {:source "magic-compiler/src/magic/analyzer/novel.clj", :sha256 "fa1a06041b8ea03aaa8817aec640cc63472ce9a3f8ce66a7a93438dc8af4f416"}
  magic.analyzer.reflection {:source "magic-compiler/src/magic/analyzer/reflection.clj", :sha256 "16de58b74c60882c7ee36df8410f30e8d16cec6bb8168d899bcf9a463cb0f8f3"}
  magic.analyzer.remove_local_children {:source "magic-compiler/src/magic/analyzer/remove_local_children.clj", :sha256 "e5f8971111f3e5b6ad7e9873f1ae1f53a0e8e214da463ed5162b8ffb3948c8d1"}
- magic.analyzer.typed_passes {:source "magic-compiler/src/magic/analyzer/typed_passes.clj", :sha256 "dcb4d8551eae1378b810110d5e8511f5b1315124c501fbd283ef3b380c0659dd"}
- magic.analyzer.types {:source "magic-compiler/src/magic/analyzer/types.clj", :sha256 "4347ce58beb805070b402ccaa2ae6030b3437a9d1d0a5c57f0707bc92f8efa79"}
+ magic.analyzer.typed_passes {:source "magic-compiler/src/magic/analyzer/typed_passes.clj", :sha256 "53e747bdaa100ab44a939c1229600d32a4c1dc6f94cc8d1b7b317f9f76538ff8"}
+ magic.analyzer.types {:source "magic-compiler/src/magic/analyzer/types.clj", :sha256 "139f7dc76534e563293fe4988db4ddb45288a30e8baf9328c551ce23445038ac"}
  magic.analyzer.uniquify {:source "magic-compiler/src/magic/analyzer/uniquify.clj", :sha256 "8efe465c85094d3c1a788403231f5f84dde5c6a169ec66ca897da93bb4794d7a"}
  magic.analyzer.untyped_passes {:source "magic-compiler/src/magic/analyzer/untyped_passes.clj", :sha256 "31647af86934bcb6fbf7d78e8f4053c279fdf5571a09aa8adc58d546937d2610"}
- magic.analyzer.util {:source "magic-compiler/src/magic/analyzer/util.clj", :sha256 "696020a2e8ae86c432ea83d2b783bc1a51fcc999972840889d76564b9a60e385"}
+ magic.analyzer.util {:source "magic-compiler/src/magic/analyzer/util.clj", :sha256 "be6707f8788c9099ae21f4597cc33ba452cf877109f0d8c8900d1e24803dce5b"}
  magic.api {:source "magic-compiler/src/magic/api.clj", :sha256 "9a7ccdab3b7dbe833761f79c66352d63046d90fd10402caa36df6846dc33a535"}
- magic.core {:source "magic-compiler/src/magic/core.clj", :sha256 "0ac61dac6d6eb4e970c58571dc7223cdc5e9906bbc1c092ef744799e66d45864"}
+ magic.core {:source "magic-compiler/src/magic/core.clj", :sha256 "03210a8614b179070a1678f4e993e92f26f89884f97d753e39b8491fe33f81e1"}
  magic.deps.basis {:source "magic-deps/magic/deps/basis.clj", :sha256 "215fc06d8df0fd6234aaa4b9a07e8b29e900d6e9fb535b9f6cebef7c540099f9"}
  magic.deps.git {:source "magic-deps/magic/deps/git.clj", :sha256 "0b10fe9ed89463a1917aaed6586d2bf4995dae8f9ada2fd6666e0639f891d733"}
  magic.deps.load_path {:source "magic-deps/magic/deps/load_path.clj", :sha256 "e1ea2c363a58dba551cd6a9e22da560c300f54711fe6c9f756cc6c1e0d5ae6e4"}
