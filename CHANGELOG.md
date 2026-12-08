@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Runtime
+- A realized lazy seq no longer takes a lock on each `seq`, `first` or `next` - [#263](https://github.com/flybot-sg/magic/issues/263).
+
 ## v0.14.0 - 2026-12-01
 
 **The Unity Editor hot-reloads saved Clojure on MAGIC, the same compiler as the player.** Set the Editor runtime to MAGIC in Project Settings > MAGIC and run `nos build :dev` once. A save then re-evaluates the file with no restart. ClojureCLR stays in the package as the fallback until the next release.

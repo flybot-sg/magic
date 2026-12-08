@@ -14,7 +14,6 @@
 
 using System;
 using System.Collections;
-using System.Runtime.CompilerServices;
 using System.Collections.Generic;
 
 namespace clojure.lang
@@ -27,6 +26,7 @@ namespace clojure.lang
         private IFn _fn;
         private object _sv;
         private ISeq _s;
+        private volatile object _lock;
 
         #endregion
 
@@ -35,6 +35,8 @@ namespace clojure.lang
         public LazySeq(IFn fn)
         {
             _fn = fn;
+            // the seq is its own lock: a lock object per LazySeq would be one more allocation
+            _lock = this;
         }
 
         private LazySeq(IPersistentMap meta, ISeq s)
@@ -42,6 +44,70 @@ namespace clojure.lang
         {
             _fn = null;
             _s = s;
+        }
+
+        #endregion
+
+        #region Implementation details
+
+        // MUST be locked when called
+        private void Force()
+        {
+            if (_fn != null)
+            {
+                _sv = _fn.invoke();
+                _fn = null;
+            }
+        }
+
+        object Sval()
+        {
+            var lk = _lock;
+            if (lk != null)
+            {
+                lock (lk)
+                {
+                    //must re-examine under lock
+                    if (_lock != null)
+                    {
+                        //unrealized
+                        Force();
+                        return _sv;
+                    }
+                }
+            }
+
+            return _s;
+        }
+
+        private object Unwrap(Object ls)
+        {
+            while (ls is LazySeq lseq)
+                ls = lseq.Sval();
+
+            return ls;
+        }
+
+        private void Realize()
+        {
+            var lk = _lock;
+            if (lk != null)
+            {
+                lock (lk)
+                {
+                    // must re-examine under lock
+                    if (_lock != null)
+                    {
+                        Force();
+                        object ls = _sv;
+                        _sv = null;
+                        if (ls is LazySeq)
+                            ls = Unwrap(ls);
+                        _s = RT.seq(ls);
+                        _lock = null;
+                    }
+                }
+            }
         }
 
         #endregion
@@ -82,32 +148,10 @@ namespace clojure.lang
         /// Gets an <see cref="ISeq"/>to allow first/rest/next iteration through the collection.
         /// </summary>
         /// <returns>An <see cref="ISeq"/> for iteration.</returns>
-        [MethodImpl(MethodImplOptions.Synchronized)]
         public ISeq seq()
         {
-            sval();
-            if (_sv != null)
-            {
-                object ls = _sv;
-                _sv = null;
-                while (ls is LazySeq)
-                    ls = ((LazySeq)ls).sval();
-                _s = RT.seq(ls);
-            }
-            return _s;
-        }
-
-        [MethodImpl(MethodImplOptions.Synchronized)]
-        object sval()
-        {
-            if (_fn != null)
-            {
-                    _sv = _fn.invoke();
-                    _fn = null;
-            }
-            if ( _sv != null )
-                return _sv;
-
+            if (_lock != null)
+                Realize();
             return _s;
         }
 
@@ -181,7 +225,7 @@ namespace clojure.lang
 
         public bool isRealized()
         {
-            return _fn == null;
+            return _lock == null;
         }
 
         #endregion
