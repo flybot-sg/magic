@@ -47,45 +47,6 @@ namespace Magic
             throw e;
         }
 
-        public static Type FindType(string p)
-        {
-            Type t = null;
-            // fastest path, will succeed for assembly qualified names (returned by Type.AssemblyQualifiedName)
-            // or namespace qualified names (returned by Type.FullName) in the executing assembly or mscorlib
-            // e.g. "UnityEngine.Transform, UnityEngine, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
-            t = Type.GetType(p, false);
-
-            if (((Object)t) != null)
-                return t;
-
-            AppDomain domain = AppDomain.CurrentDomain;
-            Assembly[] assys = domain.GetAssemblies();
-
-            // fast path, will succeed for namespace qualified names (returned by Type.FullName)
-            // e.g. "UnityEngine.Transform"
-            for(int i = assys.Length - 1; i>=0; i--)
-            {
-                var assy = assys[i];
-                Type t1 = assy.GetType(p, false);
-                if(((Object)t1) != null)
-                      return t1;
-            }
-
-            // TODO parse name for complex types
-            // if (t == null && p.IndexOfAny(_triggerTypeChars) != -1)
-            //     t = ClrTypeSpec.GetTypeFromName(p);
-
-            return t;
-        }
-
-        public static Type FindTypeOrThrow(string p)
-        {
-            Type t = FindType(p);
-            if (((Object)t) != null)
-                return t;
-            throw new InvalidOperationException("Could not find type " + p + " during import" + UnloadedDllHint(p));
-        }
-
         // What a deferred :import calls: RT.classForNameE whose miss names an unloaded DLL on the load path.
         public static Type ClassForNameE(string p)
         {

@@ -13,6 +13,7 @@
 - `future-cancel` no longer throws on .NET 5+ and IL2CPP. As on the JVM, it cancels only a blocked future - [#259](https://github.com/flybot-sg/magic/issues/259).
 - `sys-func` and `sys-action` resolve a short type name through the namespace's imports, so an ambiguous name such as `Timer` no longer breaks the delegate - [#254](https://github.com/flybot-sg/magic/issues/254).
 - **Breaking:** on Mono, `RT.classForName` no longer resolves an unimported short type name, following Clojure JVM and ClojureCLR - [#254](https://github.com/flybot-sg/magic/issues/254).
+- **Breaking:** `Magic.Runtime.FindType` and `FindTypeOrThrow` are gone. Type lookup is `clojure.lang.RT.classForName` - [#253](https://github.com/flybot-sg/magic/issues/253).
 
 ## v0.14.0 - 2026-12-01
 
