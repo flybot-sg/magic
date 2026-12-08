@@ -12,6 +12,7 @@
  *   Author: David Miller
  **/
 
+using clojure.lang.TypeName2;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -553,20 +554,50 @@ namespace clojure.lang
 
         #region Initialization
 
+        [ThreadStatic]
+        static bool _isResolving;
+
         static Assembly ResolveAssembly(object sender, ResolveEventArgs args)
         {
-            Assembly containingAsm;
-            var asmName = new AssemblyName(args.Name);
-            var name = asmName.Name;
-            var stream = GetEmbeddedResourceStream(name, out containingAsm);
-            if(stream == null)
+            if (_isResolving)
+                return null;
+
+            _isResolving = true;
+            try
             {
-                name = name + ".dll";
-                stream = GetEmbeddedResourceStream(name, out containingAsm);
+                AssemblyName asmName = new(args.Name);
+                var name = asmName.Name;
+
+                // 1. Embedded resources (existing behavior)
+                var stream = GetEmbeddedResourceStream(name, out _);
                 if (stream == null)
-                    return null;
+                    stream = GetEmbeddedResourceStream(name + ".dll", out _);
+                if (stream != null)
+                    return Assembly.Load(ReadStreamBytes(stream));
+
+                // 2. Check _runtimeAssemblyNames (DependencyContext + TRUSTED_PLATFORM_ASSEMBLIES)
+                var runtimeNames = _runtimeAssemblyNames.Value;
+                if (runtimeNames.TryGetValue(asmName, out var runtimePath)
+                    && !string.IsNullOrWhiteSpace(runtimePath))
+                {
+                    try { return Assembly.LoadFrom(runtimePath); }
+                    catch { /* Assembly may be corrupt or version-mismatched; fall through */ }
+                }
+
+                // 3. Probe the app's base directory
+                var probePath = Path.Combine(AppContext.BaseDirectory, name + ".dll");
+                if (File.Exists(probePath))
+                {
+                    try { return Assembly.LoadFrom(probePath); }
+                    catch { /* File exists but isn't loadable; give up */ }
+                }
+
+                return null;
             }
-            return Assembly.Load(ReadStreamBytes(stream));
+            finally
+            {
+                _isResolving = false;
+            }
         }
 
 #if MONO
@@ -3639,99 +3670,294 @@ namespace clojure.lang
 
         #region Locating types
 
-        static readonly char[] _triggerTypeChars = new char[] { '`', ','};
 
-        // wip: stands in until upstream's classForName is ported
-        internal static Type classForName(string p, Namespace ns, bool canCallClrTypeSpec) => classForName(p);
-
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static Type classForName(string p)
+        class CaseInsensitiveAssemblyNameComparer : IEqualityComparer<AssemblyName>
         {
-            Type t = null;
-
-            // fastest path, will succeed for assembly qualified names (returned by Type.AssemblyQualifiedName)
-            // or namespace qualified names (returned by Type.FullName) in the executing assembly or mscorlib
-            // e.g. "UnityEngine.Transform, UnityEngine, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
-            t = Type.GetType(p, false);
-
-            if (t != null)
-                return t;
-            // i dont think we actually need this? -nasser
-            // t = Compiler.FindDuplicateType(p);
-            // if (t != null)
-            //     return t;
-
-            AppDomain domain = AppDomain.CurrentDomain;
-            Assembly[] assys = domain.GetAssemblies();
-            List<Type> candidateTypes = new List<Type>();
-
-            // fast path, will succeed for namespace qualified names (returned by Type.FullName)
-            // e.g. "UnityEngine.Transform"
-            foreach (Assembly assy in assys)
+            public bool Equals(AssemblyName x, AssemblyName y)
             {
-                  Type t1 = assy.GetType(p, false);
-                  if(t1 != null)
-                        return t1;
+                return string.Equals(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
             }
 
-            // slow path, will succeed for display names (returned by Type.Name)
-            // e.g. "Transform"
-            foreach (Assembly assy1 in assys)
+            public int GetHashCode(AssemblyName obj)
             {
-                Type t1 = assy1.GetType(p, false);
+                return obj.Name.ToLowerInvariant().GetHashCode();
+            }
+        }
 
-                if (IsRunningOnMono)
+
+        // Cache for all runtime library assembly names, loaded once on demand.
+        // Key is the assembly name.  Value is either the path or empty string.
+        // If non-empty can use Assembly.LoadFrom(path) to load.
+        // If empty, must use Assembly.Load(name).
+
+
+        private static readonly Lazy<Dictionary<AssemblyName, string>> _runtimeAssemblyNames = new(() =>
+        {
+            Dictionary<AssemblyName, string> names = new(new CaseInsensitiveAssemblyNameComparer());
+
+#if !NETFRAMEWORK
+            try
+            {
+                // DependencyContext.Default can be null in some scenarios (like unit tests or static initializers).
+                // Loading the context from a known assembly is more robust.
+                var entryAssembly = Assembly.GetEntryAssembly() ?? typeof(RT).Assembly;
+                var context = Microsoft.Extensions.DependencyModel.DependencyContext.Load(entryAssembly);
+                if (context != null)
                 {
-                    // I do not know why Assembly.GetType fails to find types in our assemblies in Mono
-                    if (t1 == null)
+                    foreach (var lib in context.RuntimeLibraries)
                     {
-                        if (!assy1.IsDynamic)
+                        foreach (var assembly in lib.RuntimeAssemblyGroups.SelectMany(g => g.AssetPaths))
                         {
                             try
                             {
+                                var asmName = new AssemblyName(Path.GetFileNameWithoutExtension(assembly));
 
-                                foreach (Type tt in assy1.GetTypes())
-                                {
-                                    if (tt.Name.Equals(p))
-                                    {
-                                        t1 = tt;
-                                        break;
-                                    }
-                                }
+                                // Resolve to actual file path so Assembly.LoadFrom works later.
+                                // Published apps copy all dependency DLLs to the base directory.
+                                var fullPath = Path.Combine(AppContext.BaseDirectory, Path.GetFileName(assembly));
+                                if (File.Exists(fullPath))
+                                    names[asmName] = fullPath;
+                                else if (!names.ContainsKey(asmName))
+                                    names[asmName] = string.Empty;  // fallback: Assembly.Load will be tried
                             }
-                            catch (System.Reflection.ReflectionTypeLoadException)
-                            {
-                            }
+                            catch { }
                         }
                     }
                 }
+            }
+            catch { }
+#endif
 
-                if (t1 != null && !candidateTypes.Contains(t1))
-                    candidateTypes.Add(t1);
+
+#if (NET48_OR_GREATER || !NETFRAMEWORK)
+            var trustedAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+#else
+            var trustedAssemblies = "";
+#endif
+            if (!string.IsNullOrEmpty(trustedAssemblies))
+            {
+                var paths = trustedAssemblies.Split(Path.PathSeparator);
+
+                foreach (var path in paths)
+                {
+                    names[new AssemblyName(Path.GetFileNameWithoutExtension(path))] = path;
+                }
             }
 
-            if (candidateTypes.Count == 0)
-                t = null;
-            else if (candidateTypes.Count == 1)
-                t = candidateTypes[0];
-            else // multiple, ambiguous
-                t = null;
+            return names;
+        });
 
-            if (t == null && p.IndexOfAny(_triggerTypeChars) != -1)
-                t = ClrTypeSpec.GetTypeFromName(p);
+        internal static readonly char[] _triggerTypeChars = ['`', ',', '[', '&', '*'];
 
-            return t;
+        public static Type classForName(string p)
+        {
+            return classForName(p, CurrentNSVar.deref() as Namespace, true);
         }
-        
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
+
+        // Leaving in this metering code for now.
+        // Remove after we're done debugging.
+
+        public static int NumDuplicates { get; set; } = 0;
+        public static int NumDirects { get; set; } = 0;
+        public static int NumLoadedAssemblyFinds { get; set; } = 0;
+        public static int NumRuntimeAssemblyLoads { get; set; } = 0;
+        public static int NumRuntimeAssemblyFinds { get; set; } = 0;
+        public static int NumParsing { get; set; } = 0;
+        public static int NumFails { get; set; } = 0;
+
+        public static void ClassForNameReport()
+        {
+            Console.WriteLine($"NumDuplicates:           {NumDuplicates}");
+            Console.WriteLine($"NumDirects:              {NumDirects}");
+            Console.WriteLine($"NumLoadedAssemblyFinds:  {NumLoadedAssemblyFinds}");
+            Console.WriteLine($"NumRuntimeAssemblyLoads: {NumRuntimeAssemblyLoads}");
+            Console.WriteLine($"NumRuntimeAssemblyFinds: {NumRuntimeAssemblyFinds}");
+            Console.WriteLine($"NumParsing:              {NumParsing}");
+            Console.WriteLine($"NumFails:                {NumFails}");
+        }
+
+        internal static Type classForName(string p, Namespace ns, bool canCallClrTypeSpec)
+        {
+            // First, check for types generated during the current compilation session.
+
+            Type t = Compiler.FindDuplicateType(p);
+            if (t != null)
+            {
+                NumDuplicates++;
+                return t;
+            }
+
+            // Try using Type.GetType which can find types with assembly-qualified names.
+            t = Type.GetType(p, false);
+            if (t != null)
+            {
+                NumDirects++;
+                return t;
+            }
+
+            // Search through currently loaded assemblies.
+            AppDomain domain = AppDomain.CurrentDomain;
+            Assembly[] loadedAssemblies = domain.GetAssemblies();
+            var loadedAssemblyNames = new HashSet<string>(
+                loadedAssemblies.Select(a => a.GetName().Name),
+                StringComparer.OrdinalIgnoreCase);
+
+            // Search by namespace-qualified name in loaded assemblies.
+            foreach (Assembly assy in loadedAssemblies)
+            {
+                Type t1 = assy.GetType(p, false);
+                if (t1 != null)
+                {
+                    NumLoadedAssemblyFinds++;
+                    return t1;
+                }
+            }
+
+
+            // Try to load from runtime libraries if we have DependencyContext.
+            // We might use the parsed name again, so save it here for use now and below.
+
+            var parsedTypename = ClrTypeSpec.Parse(p);
+
+            if (parsedTypename is not null)
+            {
+                // Split the type name to identify the namespace and simple name.
+                // If we get something like
+                //     System.Collections.Concurrent.ConcurrentDictionary`2[System.Object,System.Object]
+                // we want to extract System.Collections.Concurrent as the namespace.
+                // Worst case: we do a ClrTypeSpec.Parse and extract the namespace from there.
+                // Easier, but I won't guarantee it:  move forward as long as we don't run into back characters, then back up to the last dot.
+
+                string assemblyNameString = null;
+
+                if (!string.IsNullOrWhiteSpace(parsedTypename?.AssemblyName))
+                    assemblyNameString = parsedTypename.AssemblyName;
+                else
+                {
+                    var baseName = parsedTypename.Name.DisplayName;   // Note: this does not include nested.
+                    int lastDot = baseName.LastIndexOf('.');
+                    if (lastDot > 0)
+                        assemblyNameString = baseName.Substring(0, lastDot);
+                    // If there is no dot, no point in moving forward. just leave assemblyNameString == null;].
+                }
+
+                if (!string.IsNullOrEmpty(assemblyNameString))
+                {
+                    var runtimeAssemblyNames = _runtimeAssemblyNames.Value;
+
+                    // Try the full namespace as assembly name, then walk up the hierarchy.
+                    // e.g., "Microsoft.AspNetCore.Builder" -> "Microsoft.AspNetCore" -> "Microsoft"
+                    string probe = assemblyNameString;
+                    while (probe != null)
+                    {
+                        try
+                        {
+                            var targetAssemblyName = new AssemblyName(probe);
+
+                            if (runtimeAssemblyNames.TryGetValue(targetAssemblyName, out var path))
+                            {
+                                if (loadedAssemblyNames.Contains(probe))
+                                {
+                                    // Already loaded; earlier scan didn't find type. Keep walking.
+                                }
+                                else
+                                {
+                                    NumRuntimeAssemblyLoads++;
+                                    var assy = string.IsNullOrWhiteSpace(path)
+                                        ? Assembly.Load(targetAssemblyName)
+                                        : Assembly.LoadFrom(path);
+                                    var type = assy.GetType(p, false);
+                                    if (type != null)
+                                    {
+                                        NumRuntimeAssemblyFinds++;
+                                        return type;
+                                    }
+                                    // Assembly loaded but type not found. Continue walking up.
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            // Ignore failures to load this particular assembly. Keep trying.
+                        }
+
+                        int lastDot = probe.LastIndexOf('.');
+                        probe = lastDot > 0 ? probe.Substring(0, lastDot) : null;
+                    }
+                }
+            }
+
+            // Search by simple type name (slow path).
+            // At some point this became a no-op unless running on Mono, so I restricted it to that.
+            if (IsRunningOnMono)
+            {
+                List<Type> candidateTypes = [];
+                foreach (Assembly assy1 in loadedAssemblies)
+                {
+                    Type t1 = null;
+
+                    if (!assy1.IsDynamic)
+                    {
+                        try
+                        {
+                            foreach (Type tt in assy1.GetTypes())
+                            {
+                                if (tt.Name.Equals(p))
+                                {
+                                    t1 = tt;
+                                    break;
+                                }
+                            }
+                        }
+                        catch (System.Reflection.ReflectionTypeLoadException)
+                        {
+                        }
+                    }
+
+
+                    if (t1 != null && !candidateTypes.Contains(t1))
+                    {
+                        candidateTypes.Add(t1);
+                    }
+                }
+
+                if (candidateTypes.Count == 1)
+                {
+                    return candidateTypes[0];
+                }
+            }
+
+            //// Handle generic types and array types.
+            //if (p.IndexOfAny(_triggerTypeChars) != -1)
+            //{
+            //return ClrTypeSpec2.GetTypeFromName(p, CurrentNSVar.deref() as Namespace);
+            //}
+
+            if (canCallClrTypeSpec && parsedTypename is not null)
+            {
+                var t1 = ClrTypeSpec.GetTypeFromParsedName(parsedTypename, ns);
+                if (t1 is not null)
+                {
+                    NumParsing++;
+                    return t1;
+                }
+
+            }
+            //// Handle generic types and array types.
+            //if (p.IndexOfAny(_triggerTypeChars) != -1)
+            //{
+            //    return ClrTypeSpec.GetTypeFromName(p);
+            //}
+
+            NumFails++;
+            return null;
+        }
+
+
         public static Type classForNameE(string p)
         {
             Type t = classForName(p);
-            if (t == null)
-            {
-                throw new TypeNotFoundException(p);
-            }
-            return t;
+            return t ?? throw new TypeNotFoundException(p);
         }
 
         #endregion
