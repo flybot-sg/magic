@@ -86,9 +86,18 @@ namespace Magic
             throw new InvalidOperationException("Could not find type " + p + " during import" + UnloadedDllHint(p));
         }
 
-        // A DLL on the load path named after a namespace prefix of the type
-        // suggests an assembly that was never loaded. Failure path: must never throw.
-        static string UnloadedDllHint(string typeName)
+        // What a deferred :import calls: RT.classForNameE whose miss names an unloaded DLL on the load path.
+        public static Type ClassForNameE(string p)
+        {
+            Type t = clojure.lang.RT.classForName(p);
+            if (((Object)t) != null)
+                return t;
+            throw new clojure.lang.TypeNotFoundException(p + UnloadedDllHint(p)) { TypeName = p };
+        }
+
+        // A DLL on the load path named after a namespace prefix of the type suggests an assembly
+        // that was never loaded. Returns "" when none matches. Failure path: must never throw.
+        public static string UnloadedDllHint(string typeName)
         {
             try
             {
@@ -103,7 +112,8 @@ namespace Magic
                     {
                         var dll = System.IO.Path.Combine(dir, dllName);
                         if (System.IO.File.Exists(dll))
-                            return "; found " + dll + " on the load path but no loaded assembly defines this type, load it before :import, see docs/native-assemblies.md in the MAGIC repo";
+                            return "; found " + dll + " on the load path but no loaded assembly defines this type,"
+                                + " load it before :import, see docs/native-assemblies.md in the MAGIC repo";
                     }
                 }
                 return "";
