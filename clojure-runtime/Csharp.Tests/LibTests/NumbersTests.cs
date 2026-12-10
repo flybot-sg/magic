@@ -108,6 +108,14 @@ namespace Clojure.Tests.LibTests
 
         }
 
+        // Upstream lacks this test.
+        [Test]
+        public void RationalizeReturnsLongUnchanged()
+        {
+            object l = 5L;
+            Expect(Numbers.rationalize(l)).To.Be(l);
+        }
+
         #endregion
 
         // Upstream lacks the num and abs tests.
