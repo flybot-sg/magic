@@ -414,7 +414,7 @@ namespace clojure.lang
             if (x is double)                        
                 return rationalize(BigDecimal.Create((double)x));
 
-            BigDecimal bx = (BigDecimal)x;
+            BigDecimal bx = x as BigDecimal;
             if (bx != null)
             {
                 int exp = bx.Exponent;
