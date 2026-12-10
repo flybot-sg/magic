@@ -2031,7 +2031,7 @@ namespace clojure.lang
                                           Int32.MaxValue);
 
             BigDecimal quotient = this.Divide(y, new Context((uint)maxDigits, RoundingMode.Down));
-            if (y._exp < 0)
+            if (quotient._exp < 0)
             {
                 quotient = Rescale(quotient, 0, RoundingMode.Down).StripZerosToMatchExponent(preferredExp);
             }
