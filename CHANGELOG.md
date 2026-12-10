@@ -16,6 +16,7 @@
 - **Breaking:** on Mono, `RT.classForName` no longer resolves an unimported short type name, following Clojure JVM and ClojureCLR - [#254](https://github.com/flybot-sg/magic/issues/254).
 - **Breaking:** `Magic.Runtime.FindType` and `FindTypeOrThrow` are gone. Type lookup is `clojure.lang.RT.classForName` - [#253](https://github.com/flybot-sg/magic/issues/253).
 - As on the JVM, `re-matches` must match the whole string, and a regex group that did not participate is `nil` instead of `""` - [#280](https://github.com/flybot-sg/magic/issues/280).
+- `quot`, `rem` and `mod` on a BigDecimal truncate the quotient to an integer. Before, `(quot 10.0M 3)` was `3.333333333M` - [#275](https://github.com/flybot-sg/magic/issues/275).
 
 ### Stdlib
 - `clojure.core` has Clojure 1.11's `abs`, `NaN?`, `infinite?`, `parse-long`, `parse-double`, `parse-boolean`, `parse-uuid`, `random-uuid`, `update-vals`, `update-keys` and `iteration`. For now `parse-uuid` throws `NullReferenceException` on invalid input instead of returning `nil` - [#270](https://github.com/flybot-sg/magic/issues/270).
