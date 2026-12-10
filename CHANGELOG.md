@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Compiler
+- `(. obj -foo x)` calls a method named `-foo`, as on JVM Clojure. Before, it read the field `foo` and dropped `x` - [#268](https://github.com/flybot-sg/magic/issues/268).
 - A `defn` that calls itself passes and returns primitives through its hinted arity, and no longer allocates a new fn on each call under direct linking - [#257](https://github.com/flybot-sg/magic/issues/257).
 - A type name resolves to the newest definition of a redefined `deftype` or `defrecord` - [#253](https://github.com/flybot-sg/magic/issues/253).
 - A generic type whose type arguments live in another assembly compiles, such as ``List`1[clojure.lang.Keyword]``. Before, it failed with a `NullReferenceException`.
