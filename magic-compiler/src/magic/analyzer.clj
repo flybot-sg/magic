@@ -41,10 +41,8 @@
                                             (types/resolve target))]
                          (with-meta (list 'clojure.core/identity target)
                            {:tag 'System.Type})                                       ;;; java.lang.Class
-                         target)
-                args (list* (symbol (subs opname 1)) args)]
-            (with-meta (list '. target (if (= 1 (count args)) ;; we don't know if (.foo bar) is
-                                         (first args) args))  ;; a method call or a field access
+                         target)]
+            (with-meta (list* '. target (symbol (subs opname 1)) args)
               (meta form)))
 
           (and opns
@@ -52,9 +50,7 @@
                (types/resolve opns)) ; (class/field ..)
           (let [target (types/resolve opns)
                 op (symbol opname)]
-            (with-meta (list '. target (if (zero? (count expr))
-                                         op
-                                         (list* op expr)))
+            (with-meta (list* '. target op expr)
                        (meta form)))
 
           (.EndsWith opname ".") ;; (class. ..)                      ;;; .endsWith
