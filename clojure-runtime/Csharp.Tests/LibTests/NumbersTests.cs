@@ -110,7 +110,30 @@ namespace Clojure.Tests.LibTests
 
         #endregion
 
-        // Upstream lacks the abs tests.
+        // Upstream lacks the num and abs tests.
+
+        #region num tests
+
+        [Test]
+        public void NumNullIsNull()
+        {
+            Expect(Numbers.num((object)null)).To.Be.Null();
+        }
+
+        [Test]
+        public void NumBoxedLongIsItself()
+        {
+            object x = 5L;
+            Expect(Numbers.num(x)).To.Be(x);
+        }
+
+        [Test]
+        public void NumNonNumericThrows()
+        {
+            Expect(() => Numbers.num((object)"a")).To.Throw<InvalidCastException>();
+        }
+
+        #endregion
 
         #region abs tests
 

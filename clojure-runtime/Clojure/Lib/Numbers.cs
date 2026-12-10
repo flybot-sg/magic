@@ -2087,6 +2087,9 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "num")]
         public static object num(object x)
         {
+            // Upstream throws on null too; the JVM's (Number) cast lets it through.
+            if (x != null && !Util.IsNumeric(x))
+                throw new InvalidCastException("Argument is not numeric");
             return x;
         }
 
