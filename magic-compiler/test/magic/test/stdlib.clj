@@ -450,3 +450,80 @@
                      @seen))]
       (clojure.test/is (= (re-find re "12-34") (groups str/replace)))
       (clojure.test/is (= (re-find re "12-34") (groups str/replace-first))))))
+
+;;; parse-long (1.11)
+
+(deftest test-parse-long
+  (testing "digits with an optional sign"
+    (clojure.test/are [expected s] (= expected (parse-long s))
+      12 "+12"
+      Int64/MaxValue "9223372036854775807"
+      Int64/MinValue "-9223372036854775808"))
+  (testing "rejected"
+    (clojure.test/are [s] (nil? (parse-long s))
+      "" "+" "1,000" "4.2"
+      "9223372036854775808"
+      " 42" "42 "
+      "١٢"))
+  (testing "a trailing NUL is accepted"
+    (clojure.test/is (= 42 (parse-long "42\u0000"))))
+  (testing "a non-string throws"
+    ;; InvalidCastException from the ^String hint, not the JVM's ArgumentException
+    (clojure.test/is (thrown? Exception (parse-long 42)))))
+
+;;; parse-double (1.11)
+
+(deftest test-parse-double
+  (testing "decimal floats, with an optional d/f suffix"
+    (clojure.test/are [expected s] (= expected (parse-double s))
+      1.0 "1"
+      5.6 "+5.6"
+      -8.7 "-8.7"
+      0.5 ".5"
+      5.0 "5."
+      100000.0 "1e5"
+      568.51 "56851E-2"
+      1.0 "1d"
+      1.5 "1.5F"
+      0.0 "4.9e-325"))
+  (testing "surrounding chars up to U+0020 are trimmed"
+    (clojure.test/are [s] (= 1.5 (parse-double s))
+      " 1.5 " "1.5\u0000" "\u00011.5\u0001"))
+  (testing "overflow is infinite"
+    (clojure.test/are [expected s] (= expected (parse-double s))
+      Double/PositiveInfinity "1e400"
+      Double/NegativeInfinity "-1e400"))
+  (testing "NaN and Infinity, case-sensitive, with an optional sign"
+    (clojure.test/are [s] (Double/IsNaN (parse-double s))
+      "NaN" "+NaN")
+    (clojure.test/are [expected s] (= expected (parse-double s))
+      Double/PositiveInfinity "Infinity"
+      Double/PositiveInfinity "+Infinity"
+      Double/NegativeInfinity "-Infinity"))
+  (testing "rejected"
+    (clojure.test/are [s] (nil? (parse-double s))
+      "" "." "1e" "+-5.6" "1dd" "NaNd"
+      "nan" "infinity" "1,000" "\u00851.5" "١.٢"
+      "0x1p0"))
+  (testing "a non-string throws"
+    (clojure.test/is (thrown? Exception (parse-double 42)))))
+
+;;; parse-uuid (1.11)
+
+(deftest test-parse-uuid
+  (testing "the 36-char form, either case"
+    (clojure.test/are [s] (= (System.Guid. "6ba7b810-9dad-11d1-80b4-00c04fd430c8") (parse-uuid s))
+      "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+      "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"))
+  (testing "rejected"
+    (clojure.test/are [s] (nil? (parse-uuid s))
+      "" "1-1-1-1-1"
+      "6ba7b810-9dad-11d1-80b4-00c04fd430cg"
+      "6ba7b8109dad11d180b400c04fd430c8"
+      "{6ba7b810-9dad-11d1-80b4-00c04fd430c8}"
+      " 6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+      "6ba7b810-9dad-11d1-80b4-00c04fd430c8\n"
+      "6ba7b810-+dad-11d1-80b4-00c04fd430c8"
+      "6ba7b810-0x9d-11d1-80b4-00c04fd430c8"))
+  (testing "nil throws"
+    (clojure.test/is (thrown? Exception (parse-uuid nil)))))

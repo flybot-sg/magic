@@ -17,6 +17,9 @@
 - **Breaking:** `Magic.Runtime.FindType` and `FindTypeOrThrow` are gone. Type lookup is `clojure.lang.RT.classForName` - [#253](https://github.com/flybot-sg/magic/issues/253).
 - As on the JVM, `re-matches` must match the whole string, and a regex group that did not participate is `nil` instead of `""` - [#280](https://github.com/flybot-sg/magic/issues/280).
 
+### Stdlib
+- `clojure.core` has Clojure 1.11's `abs`, `NaN?`, `infinite?`, `parse-long`, `parse-double`, `parse-boolean`, `parse-uuid`, `random-uuid`, `update-vals`, `update-keys` and `iteration`. For now `parse-uuid` throws `NullReferenceException` on invalid input instead of returning `nil` - [#270](https://github.com/flybot-sg/magic/issues/270).
+
 ## v0.14.0 - 2026-12-01
 
 **The Unity Editor hot-reloads saved Clojure on MAGIC, the same compiler as the player.** Set the Editor runtime to MAGIC in Project Settings > MAGIC and run `nos build :dev` once. A save then re-evaluates the file with no restart. ClojureCLR stays in the package as the fallback until the next release.

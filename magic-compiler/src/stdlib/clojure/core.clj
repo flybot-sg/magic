@@ -1176,6 +1176,18 @@
   ([x y & more]
    (reduce1 min (min x y) more)))
 
+(defn abs
+  {:doc "Returns the absolute value of a.
+  If a is Long/MIN_VALUE => Long/MIN_VALUE
+  If a is a double and zero => +0.0
+  If a is a double and ##Inf or ##-Inf => ##Inf
+  If a is a double and ##NaN => ##NaN"
+   :inline-arities #{1}
+   :inline (fn [a] `(clojure.lang.Numbers/abs ~a))
+   :added "1.11"}
+  [a]
+  (clojure.lang.Numbers/abs a))
+
 (defn dec'
   "Returns a number one less than num.  Supports arbitrary precision.
   See also: dec"
@@ -6940,6 +6952,13 @@ fails, attempts to require sym's namespace and retries."
   {:added "1.9"}
   [x] (instance? System.Guid x))                                                               ;;; java.util.UUID
   
+(defn random-uuid
+  {:doc "Returns a pseudo-randomly generated java.util.UUID instance (i.e. type 4).
+
+  See: https://docs.oracle.com/javase/8/docs/api/java/util/UUID.html#randomUUID--"
+   :added "1.11"}
+  ^System.Guid [] (System.Guid/NewGuid))                                                       ;;; ^java.util.UUID  java.util.UUID/randomUUID
+
 (defn reduce
   "f should be a function of 2 arguments. If val is not supplied,
   returns the result of applying f to the first 2 items in coll, then
@@ -7848,6 +7867,52 @@ clojure.lang.IKVReduce
   (reduce #(proc %2) nil coll)
   nil)
 
+  (defn iteration
+   "Creates a seqable/reducible via repeated calls to step,
+  a function of some (continuation token) 'k'. The first call to step
+  will be passed initk, returning 'ret'. Iff (somef ret) is true,
+  (vf ret) will be included in the iteration, else iteration will
+  terminate and vf/kf will not be called. If (kf ret) is non-nil it
+  will be passed to the next step call, else iteration will terminate.
+
+  This can be used e.g. to consume APIs that return paginated or batched data.
+
+   step - (possibly impure) fn of 'k' -> 'ret'
+
+   :somef - fn of 'ret' -> logical true/false, default 'some?'
+   :vf - fn of 'ret' -> 'v', a value produced by the iteration, default 'identity'
+   :kf - fn of 'ret' -> 'next-k' or nil (signaling 'do not continue'), default 'identity'
+   :initk - the first value passed to step, default 'nil'
+
+  It is presumed that step with non-initk is unreproducible/non-idempotent.
+  If step with initk is unreproducible it is on the consumer to not consume twice."
+  {:added "1.11"}
+  [step & {:keys [somef vf kf initk]
+            :or {vf identity
+                 kf identity
+                 somef some?
+                 initk nil}}]
+  (reify
+   clojure.lang.Seqable
+   (seq [_]
+        ((fn next [ret]
+           (when (somef ret)
+             (cons (vf ret)
+                   (when-some [k (kf ret)]
+                     (lazy-seq (next (step k)))))))
+         (step initk)))
+   clojure.lang.IReduceInit
+   (reduce [_ rf init]
+           (loop [acc init
+                  ret (step initk)]
+             (if (somef ret)
+               (let [acc (rf acc (vf ret))]
+                 (if (reduced? acc)
+                   @acc
+                   (if-some [k (kf ret)]
+                     (recur acc (step k))
+                     acc)))
+               acc)))))
 
   (defn tagged-literal?
   "Return true if the value is the data representation of a tagged literal"
@@ -8034,3 +8099,119 @@ clojure.lang.IKVReduce
   [x]
   (force tap-loop)
   (.TryAdd ^|System.Collections.Concurrent.BlockingCollection`1[System.Object]| tapq (if (nil? x) ::tap-nil x)))   ;;; .offer
+
+(defn update-vals
+  "m f => {k (f v) ...}
+
+  Given a map m and a function f of 1-argument, returns a new map where the keys of m
+  are mapped to result of applying f to the corresponding values of m."
+  {:added "1.11"}
+  [m f]
+  (with-meta
+    (persistent!
+     (reduce-kv (fn [acc k v] (assoc! acc k (f v)))
+                (if (instance? clojure.lang.IEditableCollection m)
+                  (transient m)
+                  (transient {}))
+                m))
+    (meta m)))
+
+(defn update-keys
+  "m f => {(f k) v ...}
+  
+  Given a map m and a function f of 1-argument, returns a new map whose
+  keys are the result of applying f to the keys of m, mapped to the
+  corresponding values of m.
+  f must return a unique key for each key of m, else the behavior is undefined."
+  {:added "1.11"}
+  [m f]
+  (let [ret (persistent!
+             (reduce-kv (fn [acc k v] (assoc! acc (f k) v))
+                        (transient {})
+                        m))]
+    (with-meta ret (meta m))))
+
+(defn- parsing-err
+  "Construct message for parsing for non-string parsing error"
+  ^String [val]
+  (str "Expected string, got " (if (nil? val) "nil" (-> val class .Name))))      ;;; .getName
+
+(defn parse-long
+  {:doc "Parse string of decimal digits with optional leading -/+ and return a
+  Long value, or nil if parse fails"
+   :added "1.11"}
+  [^String s]                                                                ;;; ^Long  -- no equivalent since this can return nil  -- at least until we can return Nullable<long>
+  (if (string? s)
+    ;; Upstream calls Int64/Parse, which accepts surrounding whitespace the JVM rejects.
+    (let [r (long 0)]
+      (when (Int64/TryParse s System.Globalization.NumberStyles/AllowLeadingSign (.NumberFormat System.Globalization.CultureInfo/InvariantCulture) (by-ref r))
+        r))
+    (throw (ArgumentException. (parsing-err s)))))                           ;;; IllegalArgumentException
+
+(def ^:private parse-double-grammar
+  "Java's Double.valueOf grammar less hex floats"
+  #"[\x00-\x20]*([+-]?)(?:(NaN|Infinity)|((?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fFdD]?)[\x00-\x20]*")
+
+(defn parse-double
+  {:doc "Parse string with floating point components and return a Double value,
+  or nil if parse fails.
+
+  Grammar: https://docs.oracle.com/javase/8/docs/api/java/lang/Double.html#valueOf-java.lang.String-"
+   :added "1.11"}
+  [^String s]                                                                ;;; ^Double  -- no equivalent since this can return nil  -- at least until we can return Nullable<double>
+  (if (string? s)
+    ;; Upstream calls Double/Parse, which diverges from Java's grammar.
+    ;; Once the grammar matches, a failed TryParse means overflow.
+    (when-let [[_ sign special digits] (re-matches parse-double-grammar s)]
+      (let [r (double 0)]
+        (cond
+          (= special "NaN") Double/NaN
+          (and digits (Double/TryParse (str sign digits) System.Globalization.NumberStyles/Float (.NumberFormat System.Globalization.CultureInfo/InvariantCulture) (by-ref r))) r
+          (= sign "-") Double/NegativeInfinity
+          :else Double/PositiveInfinity)))
+    (throw (ArgumentException. (parsing-err s)))))                                             ;;; IllegalArgumentException
+
+(def ^:private parse-uuid-grammar
+  "UUID.toString's grammar"
+  #"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+(defn parse-uuid
+  {:doc "Parse a string representing a UUID and return a java.util.UUID instance,
+  or nil if parse fails.
+
+  Grammar: https://docs.oracle.com/javase/8/docs/api/java/util/UUID.html#toString--"
+   :added "1.11"}
+  ;; Upstream hints ^System.Guid, which turns a nil return into a NullReferenceException.
+  [^String s]
+  ;; Upstream calls Guid/Parse, which also accepts the N, B, P and X forms and surrounding whitespace;
+  ;; Mono's TryParseExact "D" accepts a sign or 0x inside a group.
+  (when (re-matches parse-uuid-grammar s)
+    (System.Guid. s)))                                                       ;;; java.util.UUID/fromString
+
+(defn parse-boolean
+  {:doc "Parse strings \"true\" or \"false\" and return a boolean, or nil if invalid"
+   :added "1.11"}
+  [^String s]
+  (if (string? s)
+    (case s
+      "true" true
+      "false" false
+      nil)
+    (throw (ArgumentException. (parsing-err s)))))                          ;;; IllegalArgumentException
+
+(defn NaN?
+  {:doc "Returns true if num is NaN, else false"
+   :inline-arities #{1}
+   :inline (fn [num] `(Double/IsNaN ~num))                                  ;;; isNaN
+   :added "1.11"}
+
+  [^double num]
+  (Double/IsNaN num))                                                       ;;; isNaN
+
+(defn infinite?
+  {:doc "Returns true if num is negative or positive infinity, else false"
+   :inline-arities #{1}
+   :inline (fn [num] `(Double/IsInfinity ~num))                             ;;; isInfinite
+   :added "1.11"}
+  [^double num]
+  (Double/IsInfinity num))                                                  ;;; isInfinite
