@@ -34,6 +34,12 @@
    (check "bigint overflow safety"
           #(*' 1000000 1000000 1000000)
           1000000000000000000N)
+   (check "abs of a primitive Long/MIN_VALUE wraps"
+          #((fn [^long x] (abs x)) Int64/MinValue)
+          Int64/MinValue)
+   (check "abs of a boxed Long/MIN_VALUE wraps"
+          #(abs (rand-nth [Int64/MinValue]))
+          Int64/MinValue)
    (check "boolean coercion"
           #(if 0 :truthy :falsy)
           :truthy)

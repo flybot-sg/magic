@@ -35,7 +35,7 @@ One namespace per edge-case family. Each exports `(suite)` returning a vector of
 | `smoke.value-types`  | 9  | Zero-arity instance members on `Int64` / `Double` / `String`. Regression set for the constrained.callvirt fix. |
 | `smoke.letfn-cases`  | 3  | Mutually-recursive `letfn` and a closure case. Regression set for letfn closed-over field init. |
 | `smoke.polymorphism` | 20 | Protocols on `defrecord`/`deftype`, the auto-generated record collection surface (equiv/count/conj/assoc, incl. a zero-field record), reify-against-protocol, reify and proxy against `System.Object`, `proxy-super` (incl. the shadowed type-hinted `this` idiom), protocol-hinted parameters, multimethods. |
-| `smoke.control-flow` | 18 | `loop`/`recur`, `try`/`catch`/`finally` (incl. nested try-finally with side-effecting finally + deref-in-catch), `lazy-seq`, branches that never return, `#inst` / `#uuid` constants, named fn self-reference, narrow numeric casts and integer promotion. |
+| `smoke.control-flow` | 20 | `loop`/`recur`, `try`/`catch`/`finally` (incl. nested try-finally with side-effecting finally + deref-in-catch), `lazy-seq`, branches that never return, `#inst` / `#uuid` constants, named fn self-reference, narrow numeric casts, integer promotion, and `abs` wrapping `Long/MIN_VALUE`. |
 | `smoke.read-print`   | 12 | Floating point through the reader and the printer: out-of-range literals reading as infinity, and doubles and floats surviving `pr-str` then `read-string`. IL2CPP supplies its own `Double.ToString` and exception handling, so Mono does not cover this. |
 | `smoke.stdlib-1-10`  | 11 | Clojure 1.10 stdlib surface: `symbol`, `read+string`, `PrintWriter-on`, `tap>`, `Throwable->map`, ex-triage, extend-via-metadata. |
 | `smoke.interop`      | 2  | `by-ref` on a type-hinted local. Written as `.cljr`, so the source-extension handling is exercised too. |
@@ -43,7 +43,7 @@ One namespace per edge-case family. Each exports `(suite)` returning a vector of
 | `smoke.compare`      | 10 | `compare` and `sort` ordering by UTF-16 code unit rather than OS collation. |
 | `smoke.csharp`       | 3  | Calls into a C# assembly a library ships (see below). |
 
-93 checks total. All green under Mono and Standalone Mac IL2CPP.
+95 checks total. All green under Mono and Standalone Mac IL2CPP.
 
 ## The C# assembly example
 

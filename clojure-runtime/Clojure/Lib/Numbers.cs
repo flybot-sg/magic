@@ -49,6 +49,8 @@ namespace clojure.lang
             object incP(object x);
             object dec(object x);
             object decP(object x);
+
+            object abs(object x);
         }
 
         #endregion
@@ -103,6 +105,7 @@ namespace clojure.lang
             public abstract object negate(object x);
             public abstract object inc(object x);
             public abstract object dec(object x);
+            public abstract object abs(object x);
         }
 
         #endregion
@@ -788,6 +791,10 @@ namespace clojure.lang
                 return BIGINT_OPS.dec(x);
             }
 
+            public object abs(object x)
+            {
+                return num(Numbers.abs(Util.ConvertToLong(x)));
+            }
             #endregion
         }
 
@@ -903,6 +910,11 @@ namespace clojure.lang
             public override object dec(object x)
             {
                 return Util.ConvertToDouble(x) - 1;
+            }
+
+            public override object abs(object x)
+            {
+                return Math.Abs(Util.ConvertToDouble(x));
             }
 
             #endregion
@@ -1076,6 +1088,12 @@ namespace clojure.lang
                 return Numbers.add(x, -1);
             }
 
+            public override object abs(object x)
+            {
+                Ratio rx = (Ratio)(x);
+                return new Ratio(rx.numerator.Abs(), rx.denominator); ;
+            }
+
             #endregion
         }
 
@@ -1201,6 +1219,10 @@ namespace clojure.lang
                 return BigInt.fromBigInteger(ToBigInteger(x) - BigInteger.One);
             }
 
+            public override object abs(object x)
+            {
+                return BigInt.fromBigInteger(ToBigInteger(x).Abs());
+            }
             #endregion
         }
 
@@ -1345,6 +1367,15 @@ namespace clojure.lang
                 return c == null
                     ? bx.Subtract(BigDecimal.One)
                     : bx.Subtract(BigDecimal.One, c.Value);
+            }
+
+            public override object abs(object x)
+            {
+                BigDecimal.Context? c = (BigDecimal.Context?)RT.MathContextVar.deref();
+                BigDecimal bx = (BigDecimal)x;
+                return c == null
+                        ? bx.Abs()
+                        : bx.Abs(c.Value);
             }
 
             #endregion
@@ -3626,6 +3657,23 @@ namespace clojure.lang
             {
                 return y;
             }
+        }
+
+
+        public static long abs(long x)
+        {
+            // Upstream calls Math.Abs, which throws on long.MinValue; the JVM and abs's docstring return it.
+            return x < 0 ? unchecked(-x) : x;
+        }
+
+        public static double abs(double x)
+        {
+            return Math.Abs(x);
+        }
+
+        static public object abs(object x)
+        {
+            return ops(x).abs(x);
         }
 
 
