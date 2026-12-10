@@ -10,6 +10,7 @@
 ;; instead of an incrementing counter to allow for repeat analysis without
 ;; name collisions (nasser/magic#199)
 (ns magic.analyzer.uniquify
+  (:refer-clojure :exclude [update-vals])
   (:require [clojure.tools.analyzer.ast :refer [update-children children]]
             [clojure.tools.analyzer.utils :refer [update-vals]]
             [clojure.tools.analyzer.env :as env]))
