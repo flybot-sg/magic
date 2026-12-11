@@ -2,7 +2,8 @@
   (:require [clojure.test :refer [deftest testing]]
             [clojure.main :as main]
             [clojure.repl :as repl]
-            [clojure.core.server :as server])
+            [clojure.core.server :as server]
+            [clojure.string :as str])
   (:use magic.test.common)
   (:import [clojure.lang Compiler+CompilerException]))
 
@@ -439,4 +440,13 @@
   (testing "a group that did not participate is nil, one that matched empty is \"\""
     (clojure.test/is (= ["b" nil "b"] (re-matches #"(a)|(b)" "b")))
     (clojure.test/is (= ["b" ""] (re-matches #"(a*)b" "b")))
-    (clojure.test/is (= ["b" nil] (re-find #"(a)?b" "b")))))
+    (clojure.test/is (= ["b" nil] (re-find #"(a)?b" "b")))
+    (clojure.test/is (= "nil" (str/replace "b" #"(a)?b" (fn [[_ g]] (pr-str g))))))
+  (testing "replace and replace-first pass the groups re-find returns"
+    (let [re #"(?<y>\d+)-(\d+)|(x)"
+          groups (fn [replace-fn]
+                   (let [seen (atom nil)]
+                     (replace-fn "12-34" re (fn [g] (reset! seen g) ""))
+                     @seen))]
+      (clojure.test/is (= (re-find re "12-34") (groups str/replace)))
+      (clojure.test/is (= (re-find re "12-34") (groups str/replace-first))))))

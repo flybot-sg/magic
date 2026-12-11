@@ -43,6 +43,23 @@ public class JReMatcherTests
     }
 
     [Test]
+    public void FromMatchReadsItsGroups()
+    {
+        var m = new JReMatcher(new Regex("(a)|(b)").Match("b"));
+        Assert.That(m.groupCount(), Is.EqualTo(2));
+        Assert.That(m.group(), Is.EqualTo("b"));
+        Assert.That(m.group(1), Is.Null);
+        Assert.That(m.group(2), Is.EqualTo("b"));
+    }
+
+    [Test]
+    public void FromFailedMatchHasNoGroups()
+    {
+        var m = new JReMatcher(new Regex("a").Match("b"));
+        Assert.Throws<InvalidOperationException>(() => m.group());
+    }
+
+    [Test]
     public void MatchesLeavesFindUnanchored()
     {
         var re = new Regex("a");
