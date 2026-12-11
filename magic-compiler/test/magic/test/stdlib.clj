@@ -435,4 +435,8 @@
       "ab" #"a|ab" "ab"
       "A" #"(?i)a" "A"
       "a" #"(?x)a # trailing comment" "a"
-      nil #"(?x)a # trailing comment" "a\n")))
+      nil #"(?x)a # trailing comment" "a\n"))
+  (testing "a group that did not participate is nil, one that matched empty is \"\""
+    (clojure.test/is (= ["b" nil "b"] (re-matches #"(a)|(b)" "b")))
+    (clojure.test/is (= ["b" ""] (re-matches #"(a*)b" "b")))
+    (clojure.test/is (= ["b" nil] (re-find #"(a)?b" "b")))))

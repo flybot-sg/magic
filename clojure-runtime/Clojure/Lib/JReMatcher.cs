@@ -148,7 +148,9 @@ namespace clojure.lang
             if ( groupIndex < 0 || groupIndex >= _match.Groups.Count)
                 throw new ArgumentOutOfRangeException("groupIndex", "Attempt to call group with an index out of bounds.");
 
-            return _match.Groups[groupIndex].Value;
+            // Upstream returns Value, which is "" for a group that did not participate; Java returns null.
+            Group g = _match.Groups[groupIndex];
+            return g.Success ? g.Value : null;
         }
 
 

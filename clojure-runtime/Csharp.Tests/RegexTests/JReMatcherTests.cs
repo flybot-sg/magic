@@ -49,4 +49,21 @@ public class JReMatcherTests
         Assert.That(new JReMatcher(re, "aa").matches(), Is.False);
         Assert.That(new JReMatcher(re, "ba").find(), Is.True);
     }
+
+    [Test]
+    public void GroupIsNullWhenItDidNotParticipate()
+    {
+        var m = new JReMatcher(new Regex("(a)|(b)"), "b");
+        Assert.That(m.matches(), Is.True);
+        Assert.That(m.group(1), Is.Null);
+        Assert.That(m.group(2), Is.EqualTo("b"));
+    }
+
+    [Test]
+    public void GroupIsEmptyWhenItMatchedEmpty()
+    {
+        var m = new JReMatcher(new Regex("(a*)b"), "b");
+        Assert.That(m.matches(), Is.True);
+        Assert.That(m.group(1), Is.EqualTo(""));
+    }
 }
