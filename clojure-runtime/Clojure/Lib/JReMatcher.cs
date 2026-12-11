@@ -41,6 +41,12 @@ namespace clojure.lang
             _match = null;
         }
 
+        // Upstream has none: clojure.string wraps a MatchEvaluator's Match to call re-groups.
+        public JReMatcher(Match match)
+        {
+            _match = match.Success ? match : null;
+        }
+
         #endregion
 
         #region State tests

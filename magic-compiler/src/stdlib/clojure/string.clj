@@ -40,9 +40,8 @@ Design notes for clojure.string:
       :author "Stuart Sierra, Stuart Halloway, David Liebke"}
   clojure.string
   (:refer-clojure :exclude (replace reverse))
-  (:import (System.Text.RegularExpressions Regex MatchEvaluator Match Group)              ; java.util.regex Pattern
+  (:import (System.Text.RegularExpressions Regex MatchEvaluator Match)              ; java.util.regex Pattern
            clojure.lang.LazilyPersistentVector))
-(declare re-groups-direct)                                    ;;; I'm going to add a little helper
 (set! *warn-on-reflection* true)
 
 (defn ^String reverse
@@ -59,10 +58,11 @@ Design notes for clojure.string:
   [^String replacement]                                           ;;; ^CharSequence
   replacement)                                                    ;;; TODO:  a no-op until I figure out the CLR equivalent -- (Matcher/quoteReplacement (.toString ^CharSequence replacement)))
 
+;; Upstream calls a re-groups-direct helper, which gives "" for a group that did not participate.
 (defn- replace-by
   [^String s re f]
   (.Replace ^Regex re s                                                              ;;; (let [m (re-matcher re s)]    DM: Added ^Regex
-     ^MatchEvaluator (gen-delegate MatchEvaluator [m] (f (re-groups-direct m)))))   ;;;    (if (.find m)                               TODO: Figure out why the tag of ^MatchEvaluator does not help
+     ^MatchEvaluator (gen-delegate MatchEvaluator [m] (f (re-groups (clojure.lang.JReMatcher. ^Match m))))))   ;;;    (if (.find m)                               TODO: Figure out why the tag of ^MatchEvaluator does not help
                                                                               ;;;      (let [buffer (StringBuffer. (.length s))]
                                                                               ;;;        (loop [found true]
                                                                               ;;;           (if found
@@ -108,11 +108,12 @@ Design notes for clojure.string:
                                (replace-by s match replacement))
      :else (throw (ArgumentException. (str "Invalid match arg: " match))))))                   ;;; IllegalArgumentException
 
+;; Upstream calls a re-groups-direct helper, which gives "" for a group that did not participate.
 (defn- replace-first-by
   [^String s ^Regex re f]                                                       ;;; Pattern
                                                                                 ;;; (let [m (re-matcher re s)]
   (.Replace re s                                                                ;;;   (if (.find m)
-     ^MatchEvaluator (gen-delegate MatchEvaluator [m] (f (re-groups-direct m)))      ;;;     (let [buffer (StringBuffer. (.length s))
+     ^MatchEvaluator (gen-delegate MatchEvaluator [m] (f (re-groups (clojure.lang.JReMatcher. ^Match m))))      ;;;     (let [buffer (StringBuffer. (.length s))
       (int 1)))                                                                       ;;;           rep (Matcher/quoteReplacement (f (re-groups m)))]
                                                                                 ;;;        (.appendReplacement m buffer rep)
                                                                                 ;;;        (.appendTail m buffer)
@@ -331,15 +332,6 @@ Design notes for clojure.string:
         (recur (inc index) buffer)))))
 
 
-(defn- re-groups-direct
-  "similar to re-groups, but works on a Match directly, rather than JReMatcher"
-  [^Match m]
-  (let [strs (map #(.Value ^Group %) (.Groups ^Match m))
-        cnt (count strs)]
-	 (if (<= cnt 1) 
-	   (first strs)
-	   (into [] strs))))
-	
 (defn index-of
   "Return index of value (string or char) in s, optionally searching
   forward from from-index. Return nil if value not found."
