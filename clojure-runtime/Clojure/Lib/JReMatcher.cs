@@ -13,6 +13,7 @@
  **/
 
 using System;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 namespace clojure.lang
@@ -104,17 +105,18 @@ namespace clojure.lang
             if (_regex == null)
                 return false;
 
-            string pattern = _regex.ToString();
-            bool needFront = pattern.Length == 0 || pattern[0] != '^';
-            bool needRear = pattern.Length == 0 || pattern[pattern.Length - 1] != '$';
-
-            if (needFront || needRear)
-            {
-                pattern = (needFront ? "^" : String.Empty) + pattern + (needRear ? "$" : String.Empty);
-                _regex = new Regex(pattern);
-            }
-
+            // Upstream wraps the pattern as ^pattern$: $ also matches before a final newline,
+            // an alternation escapes the anchors, and the options are lost.
+            _regex = _anchored.GetValue(_regex, Anchor);
             return find();
+        }
+
+        static readonly ConditionalWeakTable<Regex, Regex> _anchored = new ConditionalWeakTable<Regex, Regex>();
+
+        static Regex Anchor(Regex regex)
+        {
+            // (?#\n(?#) closes a trailing (?x) # comment and is a no-op otherwise.
+            return new Regex(@"\A(?:" + regex.ToString() + "(?#\n(?#))\\z", regex.Options, regex.MatchTimeout);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "group")]

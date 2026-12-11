@@ -422,3 +422,17 @@
   (require 'clojure.repl)
   (let [out (with-out-str (eval '(clojure.repl/doc if)))]
     (clojure.test/is (= 1 (count (re-seq #"Evaluates test" out))))))
+
+;;; re-matches and groups
+
+(deftest test-re-matches
+  (testing "matches the whole string"
+    (clojure.test/are [expected re s] (= expected (re-matches re s))
+      "a" #"a" "a"
+      nil #"a" "a\n"
+      nil #"x*$" "x\n"
+      nil #"a|b" "ab"
+      "ab" #"a|ab" "ab"
+      "A" #"(?i)a" "A"
+      "a" #"(?x)a # trailing comment" "a"
+      nil #"(?x)a # trailing comment" "a\n")))
