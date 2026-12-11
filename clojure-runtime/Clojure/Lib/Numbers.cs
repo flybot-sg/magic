@@ -414,7 +414,7 @@ namespace clojure.lang
             if (x is double)                        
                 return rationalize(BigDecimal.Create((double)x));
 
-            BigDecimal bx = (BigDecimal)x;
+            BigDecimal bx = x as BigDecimal;
             if (bx != null)
             {
                 int exp = bx.Exponent;
@@ -2088,6 +2088,8 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "num")]
         public static object num(object x)
         {
+            if (!Util.IsNumeric(x))
+                throw new InvalidCastException("Argument is not numeric");
             return x;
         }
 
