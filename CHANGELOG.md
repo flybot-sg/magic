@@ -16,6 +16,7 @@
 - **Breaking:** on Mono, `RT.classForName` no longer resolves an unimported short type name, following Clojure JVM and ClojureCLR - [#254](https://github.com/flybot-sg/magic/issues/254).
 - **Breaking:** `Magic.Runtime.FindType` and `FindTypeOrThrow` are gone. Type lookup is `clojure.lang.RT.classForName` - [#253](https://github.com/flybot-sg/magic/issues/253).
 - `re-matches` succeeds only when the pattern matches the whole string, as on the JVM. Before, it also accepted a match that ended before a final newline or covered one branch of an alternation - [#280](https://github.com/flybot-sg/magic/issues/280).
+- A regex group that did not participate is `nil` instead of `""` in `re-find`, `re-seq`, `re-matches` and `re-groups`, as on the JVM - [#280](https://github.com/flybot-sg/magic/issues/280).
 
 ## v0.14.0 - 2026-12-01
 
