@@ -1938,8 +1938,7 @@ namespace clojure.lang
         /// <param name="c"></param>
         /// <returns></returns>
         /// <remarks>I am indebted to the OpenJDK implementation for the algorithm.
-        /// <para>However, the spec I'm working from specifies an exponent of zero always!
-        /// The OpenJDK implementation does otherwise.  So I've modified it to yield a zero exponent.</para>
+        /// <para>Upstream yields exponent 0, as the General Decimal Arithmetic spec does; this keeps OpenJDK's preferred exponent, as Clojure on the JVM does.</para>
         /// </remarks>
         public BigDecimal DivideInteger(BigDecimal y, Context c)
         {
@@ -1948,9 +1947,9 @@ namespace clojure.lang
                 return DivideInteger(y);
 
             // Calculate preferred scale
-            //int preferredExp = (int)Math.Max(Math.Min((long)this._exp - y._exp,
-            //                                            Int32.MaxValue),Int32.MinValue);
-            int preferredExp = 0;
+            // Upstream fixes preferredExp at 0.
+            int preferredExp = (int)Math.Max(Math.Min((long)this._exp - y._exp,
+                                                        Int32.MaxValue),Int32.MinValue);
 
             /*  OpenJKD says:
              * Perform a normal divide to mc.precision digits.  If the
@@ -1988,13 +1987,12 @@ namespace clojure.lang
             }
             // else resultExp == 0;
 
-            //int precisionDiff;
-            if ((preferredExp < resultExp) &&
-                (/*precisionDiff = */(int)(c.Precision - result.GetPrecision())) > 0)
+            int precisionDiff;
+            // Upstream compares resultExp, the exponent before the rescale above, and rescales to 0.
+            if ((preferredExp < result._exp) &&
+                (precisionDiff = (int)(c.Precision - result.GetPrecision())) > 0)
             {
-                //return Rescale(result, resultExp + Math.Max(precisionDiff, preferredExp - resultExp), RoundingMode.Unnecessary);
-                return Rescale(result, 0, RoundingMode.Unnecessary);
-
+                return Rescale(result, result._exp - (int)Math.Min(precisionDiff, (long)result._exp - preferredExp), RoundingMode.Unnecessary);
             }
             else
                 return result.StripZerosToMatchExponent(preferredExp);
@@ -2007,16 +2005,15 @@ namespace clojure.lang
         /// <param name="y"></param>
         /// <returns></returns>
         /// <remarks>I am indebted to the OpenJDK implementation for the algorithm.
-        /// <para>However, the spec I'm working from specifies an exponent of zero always!
-        /// The OpenJDK implementation does otherwise.  So I've modified it to yield a zero exponent.</para>
+        /// <para>Upstream yields exponent 0, as the General Decimal Arithmetic spec does; this keeps OpenJDK's preferred exponent, as Clojure on the JVM does.</para>
         /// </remarks>
         public BigDecimal DivideInteger(BigDecimal y)
         {
 
             // Calculate preferred exponent
-            //int preferredExp = (int)Math.Max(Math.Min((long)this._exp - y._exp,
-            //                                            Int32.MaxValue), Int32.MinValue);
-            int preferredExp = 0;
+            // Upstream fixes preferredExp at 0.
+            int preferredExp = (int)Math.Max(Math.Min((long)this._exp - y._exp,
+                                                        Int32.MaxValue), Int32.MinValue);
 
             if (Abs().CompareTo(y.Abs()) < 0)
             {
