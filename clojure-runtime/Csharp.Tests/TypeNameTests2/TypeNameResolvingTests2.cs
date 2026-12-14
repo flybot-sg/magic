@@ -38,6 +38,8 @@ public class TypeNameResolvingTests2
     [OneTimeSetUp]
     public void Setup()
     {
+        // Upstream calls RT.Init(), whose static constructor has loaded clojure.core;
+        // MAGIC's Init needs the host to have loaded clojure.core.clj.dll, and these tests need no clojure.core.
         _ns = Namespace.findOrCreate(Symbol.intern("Csharp.Tests"));
 
         _ns.importClass(Symbol.intern("TSimple"), typeof(Simple));
