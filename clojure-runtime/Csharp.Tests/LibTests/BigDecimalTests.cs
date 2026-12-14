@@ -456,6 +456,17 @@ namespace Clojure.Tests.LibTests
 
         }
 
+        // Upstream lacks this test: its Create(double) gives a subnormal the implicit leading bit.
+        [TestCase(1L)]
+        [TestCase(0xFFFFFFFFFFFFFL)]
+        public void CanCreateFromSubnormalDouble(long significand)
+        {
+            double v = BitConverter.Int64BitsToDouble(significand);
+            BigDecimal exact = new BigDecimal(BigInteger.Create(significand).Multiply(BigInteger.Five.Power(1074)), -1074);
+            Expect(BigDecimal.Create(v).CompareTo(exact)).To.Equal(0);
+            Expect(BigDecimal.Create(-v).CompareTo(exact.Negate())).To.Equal(0);
+        }
+
         static private void TestDouble(double v,string expectStr, BigDecimal.Context c)
         {
             BigDecimal d = BigDecimal.Create(v, c);

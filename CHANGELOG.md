@@ -19,6 +19,7 @@
 - `quot`, `rem` and `mod` on a BigDecimal truncate the quotient to an integer. Before, `(quot 10.0M 3)` was `3.333333333M` - [#275](https://github.com/flybot-sg/magic/issues/275).
 - `num` throws `InvalidCastException` on a non-number instead of returning it - [#275](https://github.com/flybot-sg/magic/issues/275).
 - `rationalize` returns an integer or ratio unchanged instead of throwing `InvalidCastException` - [#275](https://github.com/flybot-sg/magic/issues/275).
+- `bigdec` and `rationalize` read a subnormal double (below about `2.2e-308`) as its exact value. Before, they read it as a much larger one: `(rationalize 5e-324)` was about `1.1e-308` - [#283](https://github.com/flybot-sg/magic/issues/283).
 
 ### Stdlib
 - `clojure.core` has Clojure 1.11's `abs`, `NaN?`, `infinite?`, `parse-long`, `parse-double`, `parse-boolean`, `parse-uuid`, `random-uuid`, `update-vals`, `update-keys` and `iteration`. For now `parse-uuid` throws `NullReferenceException` on invalid input instead of returning `nil` - [#270](https://github.com/flybot-sg/magic/issues/270).

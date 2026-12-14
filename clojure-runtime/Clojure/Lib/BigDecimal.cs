@@ -345,7 +345,11 @@ namespace clojure.lang
             }
             else
             {
-                significand |= 0x10000000000000ul;
+                // Upstream adds the implicit leading bit to a subnormal too, which has none.
+                if (biasedExp == 0)
+                    leftShift = 1 - BigInteger.DoubleShiftBias;
+                else
+                    significand |= 0x10000000000000ul;
                 coeff = BigInteger.Create(significand);
                 // TODO: avoid extra allocation
                 if (v < 0.0)
