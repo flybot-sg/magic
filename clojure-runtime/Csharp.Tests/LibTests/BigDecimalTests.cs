@@ -3976,6 +3976,7 @@ namespace Clojure.Tests.LibTests
 
         #region DivideInteger tests
 
+        // Upstream expects the spec's exponent 0; MAGIC expects the JVM's divideToIntegralValue.
         [Test]
         public void SpecTestDivInt()
         {
@@ -3996,14 +3997,14 @@ namespace Clojure.Tests.LibTests
             TDivI("dvix008 divideint  2     3    ->  0", c9hu);
             TDivI("dvix009 divideint  3     3    ->  1", c9hu);
 
-            TDivI("dvix010 divideint  2.4   1    ->  2", c9hu);
-            TDivI("dvix011 divideint  2.4   -1   ->  -2", c9hu);
-            TDivI("dvix012 divideint  -2.4  1    ->  -2", c9hu);
-            TDivI("dvix013 divideint  -2.4  -1   ->  2", c9hu);
-            TDivI("dvix014 divideint  2.40  1    ->  2", c9hu);
-            TDivI("dvix015 divideint  2.400 1    ->  2", c9hu);
-            TDivI("dvix016 divideint  2.4   2    ->  1", c9hu);
-            TDivI("dvix017 divideint  2.400 2    ->  1", c9hu);
+            TDivI("dvix010 divideint  2.4   1    ->  2.0", c9hu); // Upstream: 2
+            TDivI("dvix011 divideint  2.4   -1   ->  -2.0", c9hu); // Upstream: -2
+            TDivI("dvix012 divideint  -2.4  1    ->  -2.0", c9hu); // Upstream: -2
+            TDivI("dvix013 divideint  -2.4  -1   ->  2.0", c9hu); // Upstream: 2
+            TDivI("dvix014 divideint  2.40  1    ->  2.00", c9hu); // Upstream: 2
+            TDivI("dvix015 divideint  2.400 1    ->  2.000", c9hu); // Upstream: 2
+            TDivI("dvix016 divideint  2.4   2    ->  1.0", c9hu); // Upstream: 1
+            TDivI("dvix017 divideint  2.400 2    ->  1.000", c9hu); // Upstream: 1
             TDivI("dvix018 divideint  2.    2    ->  1", c9hu);
             TDivI("dvix019 divideint  20    20   ->  1", c9hu);
 
@@ -4098,10 +4099,10 @@ namespace Clojure.Tests.LibTests
 
             //precision: 9
             TDivI("dvix090 divideint  0.            1    ->  0", c9hu);
-            TDivI("dvix091 divideint  .0            1    ->  0", c9hu);
-            TDivI("dvix092 divideint  0.00          1    ->  0", c9hu);
-            TDivI("dvix093 divideint  0.00E+9       1    ->  0", c9hu);
-            TDivI("dvix094 divideint  0.0000E-50    1    ->  0", c9hu);
+            TDivI("dvix091 divideint  .0            1    ->  0.0", c9hu); // Upstream: 0
+            TDivI("dvix092 divideint  0.00          1    ->  0.00", c9hu); // Upstream: 0
+            TDivI("dvix093 divideint  0.00E+9       1    ->  0E+7", c9hu); // Upstream: 0
+            TDivI("dvix094 divideint  0.0000E-50    1    ->  0E-54", c9hu); // Upstream: 0
 
             TDivI("dvix100 divideint  1  1   -> 1", c9hu);
             TDivI("dvix101 divideint  1  2   -> 0", c9hu);
@@ -4125,28 +4126,28 @@ namespace Clojure.Tests.LibTests
             TDivI("dvix119 divideint  10 1   -> 10", c9hu);
 
             //-- from DiagBigDecimal
-            TDivI("dvix131 divideint  101.3   1     ->  101", c9hu);
-            TDivI("dvix132 divideint  101.0   1     ->  101", c9hu);
-            TDivI("dvix133 divideint  101.3   3     ->  33", c9hu);
-            TDivI("dvix134 divideint  101.0   3     ->  33", c9hu);
-            TDivI("dvix135 divideint  2.4     1     ->  2", c9hu);
-            TDivI("dvix136 divideint  2.400   1     ->  2", c9hu);
+            TDivI("dvix131 divideint  101.3   1     ->  101.0", c9hu); // Upstream: 101
+            TDivI("dvix132 divideint  101.0   1     ->  101.0", c9hu); // Upstream: 101
+            TDivI("dvix133 divideint  101.3   3     ->  33.0", c9hu); // Upstream: 33
+            TDivI("dvix134 divideint  101.0   3     ->  33.0", c9hu); // Upstream: 33
+            TDivI("dvix135 divideint  2.4     1     ->  2.0", c9hu); // Upstream: 2
+            TDivI("dvix136 divideint  2.400   1     ->  2.000", c9hu); // Upstream: 2
             TDivI("dvix137 divideint  18      18    ->  1", c9hu);
             TDivI("dvix138 divideint  1120    1000  ->  1", c9hu);
-            TDivI("dvix139 divideint  2.4     2     ->  1", c9hu);
-            TDivI("dvix140 divideint  2.400   2     ->  1", c9hu);
-            TDivI("dvix141 divideint  0.5     2.000 ->  0", c9hu);
-            TDivI("dvix142 divideint  8.005   7     ->  1", c9hu);
+            TDivI("dvix139 divideint  2.4     2     ->  1.0", c9hu); // Upstream: 1
+            TDivI("dvix140 divideint  2.400   2     ->  1.000", c9hu); // Upstream: 1
+            TDivI("dvix141 divideint  0.5     2.000 ->  0E+2", c9hu); // Upstream: 0
+            TDivI("dvix142 divideint  8.005   7     ->  1.000", c9hu); // Upstream: 1
             TDivI("dvix143 divideint  5       2     ->  2", c9hu);
             TDivI("dvix144 divideint  0       2     ->  0", c9hu);
-            TDivI("dvix145 divideint  0.00    2     ->  0", c9hu);
+            TDivI("dvix145 divideint  0.00    2     ->  0.00", c9hu); // Upstream: 0
 
             //-- Others
             TDivI("dvix150 divideint  12345  4.999  ->  2469", c9hu);
             TDivI("dvix151 divideint  12345  4.99   ->  2473", c9hu);
             TDivI("dvix152 divideint  12345  4.9    ->  2519", c9hu);
             TDivI("dvix153 divideint  12345  5      ->  2469", c9hu);
-            TDivI("dvix154 divideint  12345  5.1    ->  2420", c9hu);
+            TDivI("dvix154 divideint  12345  5.1    ->  2.42E+3", c9hu); // Upstream: 2420
             TDivI("dvix155 divideint  12345  5.01   ->  2464", c9hu);
             TDivI("dvix156 divideint  12345  5.001  ->  2468", c9hu);
             TDivI("dvix157 divideint    101  7.6    ->  13", c9hu);
@@ -4200,19 +4201,19 @@ namespace Clojure.Tests.LibTests
             //TDivIEx("dvix288 divideint 0.1 99999e-999999997   -> NaN Division_impossible", c9hu);
 
             //-- GD edge cases: lhs smaller than rhs but more digits
-            TDivI("dvix301  divideint  0.9      2      ->  0", c9hu);
+            TDivI("dvix301  divideint  0.9      2      ->  0.0", c9hu); // Upstream: 0
             TDivI("dvix302  divideint  0.9      2.0    ->  0", c9hu);
             TDivI("dvix303  divideint  0.9      2.1    ->  0", c9hu);
-            TDivI("dvix304  divideint  0.9      2.00   ->  0", c9hu);
-            TDivI("dvix305  divideint  0.9      2.01   ->  0", c9hu);
-            TDivI("dvix306  divideint  0.12     1      ->  0", c9hu);
-            TDivI("dvix307  divideint  0.12     1.0    ->  0", c9hu);
+            TDivI("dvix304  divideint  0.9      2.00   ->  0E+1", c9hu); // Upstream: 0
+            TDivI("dvix305  divideint  0.9      2.01   ->  0E+1", c9hu); // Upstream: 0
+            TDivI("dvix306  divideint  0.12     1      ->  0.00", c9hu); // Upstream: 0
+            TDivI("dvix307  divideint  0.12     1.0    ->  0.0", c9hu); // Upstream: 0
             TDivI("dvix308  divideint  0.12     1.00   ->  0", c9hu);
-            TDivI("dvix309  divideint  0.12     1.0    ->  0", c9hu);
+            TDivI("dvix309  divideint  0.12     1.0    ->  0.0", c9hu); // Upstream: 0
             TDivI("dvix310  divideint  0.12     1.00   ->  0", c9hu);
-            TDivI("dvix311  divideint  0.12     2      ->  0", c9hu);
-            TDivI("dvix312  divideint  0.12     2.0    ->  0", c9hu);
-            TDivI("dvix313  divideint  0.12     2.1    ->  0", c9hu);
+            TDivI("dvix311  divideint  0.12     2      ->  0.00", c9hu); // Upstream: 0
+            TDivI("dvix312  divideint  0.12     2.0    ->  0.0", c9hu); // Upstream: 0
+            TDivI("dvix313  divideint  0.12     2.1    ->  0.0", c9hu); // Upstream: 0
             TDivI("dvix314  divideint  0.12     2.00   ->  0", c9hu);
             TDivI("dvix315  divideint  0.12     2.01   ->  0", c9hu);
 
@@ -4272,7 +4273,7 @@ namespace Clojure.Tests.LibTests
             //minexponent: -999
 
             //-- more zeros, etc.
-            TDivI("dvix531 divideint 5.00 1E-3    -> 5000", c9hu);
+            TDivI("dvix531 divideint 5.00 1E-3    -> 5.00E+3", c9hu); // Upstream: 5000
             TDivIEx("dvix532 divideint 00.00 0.000  -> NaN Division_undefined", c9hu);
             TDivIEx("dvix533 divideint 00.00 0E-3   -> NaN Division_undefined", c9hu);
             TDivIEx("dvix534 divideint  0    -0     -> NaN Division_undefined", c9hu);
@@ -4288,19 +4289,19 @@ namespace Clojure.Tests.LibTests
             TDivIEx("dvix547 divideint  1     0     ->  Infinity Division_by_zero", c9hu);
             TDivIEx("dvix548 divideint  1    -0     -> -Infinity Division_by_zero", c9hu);
 
-            TDivI("dvix551 divideint  0.0  -1     -> 0", c9hu); // mod: neg zero
-            TDivI("dvix552 divideint -0.0  -1     ->  0", c9hu);
-            TDivI("dvix553 divideint  0.0   1     ->  0", c9hu);
-            TDivI("dvix554 divideint -0.0   1     -> 0", c9hu); // mod: neg zero
+            TDivI("dvix551 divideint  0.0  -1     -> 0.0", c9hu); // Upstream: 0; mod: neg zero
+            TDivI("dvix552 divideint -0.0  -1     ->  0.0", c9hu); // Upstream: 0
+            TDivI("dvix553 divideint  0.0   1     ->  0.0", c9hu); // Upstream: 0
+            TDivI("dvix554 divideint -0.0   1     -> 0.0", c9hu); // Upstream: 0; mod: neg zero
             TDivIEx("dvix555 divideint -1.0   0     -> -Infinity Division_by_zero", c9hu);
             TDivIEx("dvix556 divideint -1.0  -0     ->  Infinity Division_by_zero", c9hu);
             TDivIEx("dvix557 divideint  1.0   0     ->  Infinity Division_by_zero", c9hu);
             TDivIEx("dvix558 divideint  1.0  -0     -> -Infinity Division_by_zero", c9hu);
 
-            TDivI("dvix561 divideint  0    -1.0   -> 0", c9hu); // mod: neg zero
-            TDivI("dvix562 divideint -0    -1.0   ->  0", c9hu);
-            TDivI("dvix563 divideint  0     1.0   ->  0", c9hu);
-            TDivI("dvix564 divideint -0     1.0   -> 0", c9hu); // mod: neg zero
+            TDivI("dvix561 divideint  0    -1.0   -> 0E+1", c9hu); // Upstream: 0; mod: neg zero
+            TDivI("dvix562 divideint -0    -1.0   ->  0E+1", c9hu); // Upstream: 0
+            TDivI("dvix563 divideint  0     1.0   ->  0E+1", c9hu); // Upstream: 0
+            TDivI("dvix564 divideint -0     1.0   -> 0E+1", c9hu); // Upstream: 0; mod: neg zero
             TDivIEx("dvix565 divideint -1     0.0   -> -Infinity Division_by_zero", c9hu);
             TDivIEx("dvix566 divideint -1    -0.0   ->  Infinity Division_by_zero", c9hu);
             TDivIEx("dvix567 divideint  1     0.0   ->  Infinity Division_by_zero", c9hu);
@@ -4315,6 +4316,29 @@ namespace Clojure.Tests.LibTests
             TDivIEx("dvix577 divideint  1.0   0.0   ->  Infinity Division_by_zero", c9hu);
             TDivIEx("dvix578 divideint  1.0  -0.0   -> -Infinity Division_by_zero", c9hu);
 
+        }
+
+        // Upstream lacks this test: its DivideInteger fixes the exponent at 0.
+        [TestCase("10.0", "3", "3.0")]
+        [TestCase("100", "0.5", "2.0E+2")]
+        public void DivideIntegerKeepsPreferredExponent(string x, string y, string expected)
+        {
+            Expect(BigDecimal.Parse(x).DivideInteger(BigDecimal.Parse(y)).ToScientificString()).To.Equal(expected);
+        }
+
+        // Upstream lacks this test: padding toward the preferred exponent stops at the precision.
+        [Test]
+        public void DivideIntegerWithContextStopsPaddingAtPrecision()
+        {
+            BigDecimal.Context c6 = new BigDecimal.Context(6, BigDecimal.RoundingMode.HalfUp);
+            Expect(BigDecimal.Parse("99999.99").DivideInteger(BigDecimal.One, c6).ToScientificString()).To.Equal("99999.0");
+        }
+
+        // Upstream lacks this test: Mod takes its exponent from DivideInteger's quotient.
+        [Test]
+        public void ModTakesExponentFromQuotient()
+        {
+            Expect(BigDecimal.Parse("30").Mod(BigDecimal.Parse("0.5")).ToScientificString()).To.Equal("0");
         }
 
         static void TDivI(string test, BigDecimal.Context c)

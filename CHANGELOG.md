@@ -16,7 +16,7 @@
 - **Breaking:** on Mono, `RT.classForName` no longer resolves an unimported short type name, following Clojure JVM and ClojureCLR - [#254](https://github.com/flybot-sg/magic/issues/254).
 - **Breaking:** `Magic.Runtime.FindType` and `FindTypeOrThrow` are gone. Type lookup is `clojure.lang.RT.classForName` - [#253](https://github.com/flybot-sg/magic/issues/253).
 - As on the JVM, `re-matches` must match the whole string, and a regex group that did not participate is `nil` instead of `""` - [#280](https://github.com/flybot-sg/magic/issues/280).
-- `quot`, `rem` and `mod` on a BigDecimal truncate the quotient to an integer. Before, `(quot 10.0M 3)` was `3.333333333M` - [#275](https://github.com/flybot-sg/magic/issues/275).
+- `quot`, `rem` and `mod` on a BigDecimal truncate the quotient to an integer, keeping Java's scale: `(quot 10.0M 3)` is `3.0M`, where ClojureCLR gives `3M`. Before, it was `3.333333333M` - [#275](https://github.com/flybot-sg/magic/issues/275).
 - `num` throws `InvalidCastException` on a non-number instead of returning it - [#275](https://github.com/flybot-sg/magic/issues/275).
 - `rationalize` returns an integer or ratio unchanged instead of throwing `InvalidCastException` - [#275](https://github.com/flybot-sg/magic/issues/275).
 - `bigdec` and `rationalize` read a subnormal double (below about `2.2e-308`) as its exact value. Before, they read it as a much larger one: `(rationalize 5e-324)` was about `1.1e-308` - [#283](https://github.com/flybot-sg/magic/issues/283).
