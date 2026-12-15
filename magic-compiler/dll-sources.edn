@@ -59,7 +59,7 @@
  magic.analyzer.uniquify {:source "magic-compiler/src/magic/analyzer/uniquify.clj", :sha256 "d4fd89a644ab1235e1202428b69d59550a9d81b6fb415853d969b7113701f194"}
  magic.analyzer.untyped_passes {:source "magic-compiler/src/magic/analyzer/untyped_passes.clj", :sha256 "31647af86934bcb6fbf7d78e8f4053c279fdf5571a09aa8adc58d546937d2610"}
  magic.analyzer.util {:source "magic-compiler/src/magic/analyzer/util.clj", :sha256 "be6707f8788c9099ae21f4597cc33ba452cf877109f0d8c8900d1e24803dce5b"}
- magic.api {:source "magic-compiler/src/magic/api.clj", :sha256 "9a7ccdab3b7dbe833761f79c66352d63046d90fd10402caa36df6846dc33a535"}
+ magic.api {:source "magic-compiler/src/magic/api.clj", :sha256 "ca9b1aa2819930467bd2bb994a69acddf3e92c4d820517f75624ff5a48f10357"}
  magic.core {:source "magic-compiler/src/magic/core.clj", :sha256 "03210a8614b179070a1678f4e993e92f26f89884f97d753e39b8491fe33f81e1"}
  magic.deps.basis {:source "magic-deps/magic/deps/basis.clj", :sha256 "215fc06d8df0fd6234aaa4b9a07e8b29e900d6e9fb535b9f6cebef7c540099f9"}
  magic.deps.git {:source "magic-deps/magic/deps/git.clj", :sha256 "0b10fe9ed89463a1917aaed6586d2bf4995dae8f9ada2fd6666e0639f891d733"}
