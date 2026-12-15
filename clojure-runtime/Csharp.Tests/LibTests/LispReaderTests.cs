@@ -1926,5 +1926,18 @@ namespace Clojure.Tests.LibTests
 
         #endregion
 
+        #region Reader conditional tests
+
+        // Upstream lacks this test.
+
+        [Test]
+        public void PlatformFeatureIsCljr()
+        {
+            IPersistentMap opts = PersistentHashMap.create(Keyword.intern(null, "read-cond"), Keyword.intern(null, "allow"));
+            Expect(RT.readString("[#?(:cljr 1) #?(:clj 2)]", opts)).To.Equal(RT.vector(1L));
+        }
+
+        #endregion
+
     }
 }
