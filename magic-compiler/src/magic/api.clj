@@ -27,10 +27,6 @@
       s
       (subs s 0 l))))
 
-(def read-options
-  {:read-cond :allow
-   :features #{:cljr}})
-
 ;; not shared with clojure.core's copy: build.clj compiles this namespace
 ;; before clojure.core, against the previous one
 (def ^:private source-extensions [".cljr" ".cljc" ".clj"])
@@ -250,7 +246,7 @@
 (defn compile-file
   ([path module]
    (compile-file path module nil))
-  ([path module opts]
+  ([^String path module opts]
    (when-not (:suppress-print-forms opts)
      (println "[compile-file] start" path))
    (let [;; the unit's source path from the load root, as -load names its DLL and
@@ -292,8 +288,8 @@
              (let [rdr    (LineNumberingTextReader. file)
                    ;; an :eof sentinel keeps a genuine reader failure from looking
                    ;; like end of input, which would truncate the unit silently
-                   read-opts (cond-> (assoc read-options :eof ::eof)
-                               (not (.EndsWith (str path) ".cljc")) (dissoc :read-cond))
+                   read-opts (cond-> {:eof ::eof}
+                               (.EndsWith path ".cljc") (assoc :read-cond :allow))
                    read-1 (fn []
                             (try
                               (read read-opts rdr)
