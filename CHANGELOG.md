@@ -20,9 +20,12 @@
 - `num` throws `InvalidCastException` on a non-number instead of returning it - [#275](https://github.com/flybot-sg/magic/issues/275).
 - `rationalize` returns an integer or ratio unchanged instead of throwing `InvalidCastException` - [#275](https://github.com/flybot-sg/magic/issues/275).
 - `bigdec` and `rationalize` read a subnormal double (below about `2.2e-308`) as its exact value. Before, they read it as a much larger one: `(rationalize 5e-324)` was about `1.1e-308` - [#283](https://github.com/flybot-sg/magic/issues/283).
+- Syntax-quote qualifies an imported class, so a macro can call a static method of a class its caller didn't import, as on ClojureCLR - [#285](https://github.com/flybot-sg/magic/issues/285).
+- The reader reads Clojure 1.12's array class symbols, such as `String/1`, and `^[long]` as `:param-tags` metadata, but the compiler supports neither yet - [#285](https://github.com/flybot-sg/magic/issues/285).
+- **Breaking:** a `%` argument in `#()` must be `%`, `%&` or a positive integer such as `%2`, as in Clojure 1.12. `%2.0`, `%1N` and `%01` no longer read - [#285](https://github.com/flybot-sg/magic/issues/285).
 
 ### Stdlib
-- `clojure.core` has Clojure 1.11's `abs`, `NaN?`, `infinite?`, `parse-long`, `parse-double`, `parse-boolean`, `parse-uuid`, `random-uuid`, `update-vals`, `update-keys` and `iteration`. For now `parse-uuid` throws `NullReferenceException` on invalid input instead of returning `nil` - [#270](https://github.com/flybot-sg/magic/issues/270).
+- `clojure.core` has Clojure 1.11's `abs`, `NaN?`, `infinite?`, `parse-long`, `parse-double`, `parse-boolean`, `parse-uuid`, `random-uuid`, `update-vals`, `update-keys` and `iteration` - [#270](https://github.com/flybot-sg/magic/issues/270).
 
 ## v0.14.0 - 2026-12-01
 

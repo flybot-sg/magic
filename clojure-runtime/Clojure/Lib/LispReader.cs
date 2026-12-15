@@ -8,9 +8,6 @@
  *   You must not remove this notice, or any other, from this software.
  **/
 
-/**
- *   Author: David Miller
- **/
 
 using System;
 using System.Collections;
@@ -66,12 +63,13 @@ namespace clojure.lang
         // Dynamic var set to true in a read-cond context
         static readonly Var READ_COND_ENV = Var.create(null).setDynamic();
 
-        static IFn _ctorReader = new CtorReader();
+        static readonly IFn _ctorReader = new CtorReader();
 
         #endregion
 
         #region Interfaces
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         public interface Resolver
         {
             Symbol CurrentNS();
@@ -84,10 +82,9 @@ namespace clojure.lang
 
         #region Macro characters & #-dispatch
 
-        static IFn[] _macros = new IFn[256];
-        static IFn[] _dispatchMacros = new IFn[256];
+        static readonly IFn[] _macros = new IFn[256];
+        static readonly IFn[] _dispatchMacros = new IFn[256];
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Maintainability", "CA1506:AvoidExcessiveClassCoupling"), System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Performance", "CA1810:InitializeReferenceTypeStaticFieldsInline")]
         static LispReader()
         {
             _macros['"'] = new StringReader();
@@ -123,16 +120,19 @@ namespace clojure.lang
             _dispatchMacros[':'] = new NamespaceMapReader();
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>")]
         static bool isMacro(int ch)
         {
             return ch < _macros.Length && _macros[ch] != null;
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static IFn getMacro(int ch)
         {
             return ch < _macros.Length ? _macros[ch] : null;
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static bool isTerminatingMacro(int ch)
         {
             return (ch != '#' && ch != '\'' && ch != '%' && isMacro(ch));
@@ -160,13 +160,12 @@ namespace clojure.lang
         internal static readonly Keyword COND_ALLOW = Keyword.intern(null, "allow");
         internal static readonly Keyword COND_PRESERVE = Keyword.intern(null, "preserve");
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static public Object read(PushbackTextReader r, Object opts)
         {
             bool eofIsError = true;
             object eofValue = null;
-            IPersistentMap optsMap = opts as IPersistentMap;
-            if (optsMap != null)
+            if (opts is IPersistentMap optsMap)
             {
                 Object eof = optsMap.valAt(OPT_EOF, EOFTHROW);
                 if (!EOFTHROW.Equals(eof))
@@ -177,8 +176,8 @@ namespace clojure.lang
             }
             return read(r, eofIsError, eofValue, false, opts);
         }
-        
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
+
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         public static object read(PushbackTextReader r,
             bool eofIsError,
             object eofValue,
@@ -187,13 +186,13 @@ namespace clojure.lang
             return read(r, eofIsError, eofValue, isRecursive, PersistentHashMap.EMPTY);
         }
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static public Object read(PushbackTextReader r, bool eofIsError, object eofValue, bool isRecursive, object opts)
         {
             return read(r, eofIsError, eofValue, null, null, isRecursive, opts, null, (Resolver)RT.ReaderResolverVar.deref());
         }
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static private Object read(PushbackTextReader r, bool eofIsError, Object eofValue, bool isRecursive, Object opts, Object pendingForms)
         {
             return read(r, eofIsError, eofValue, null, null, isRecursive, opts, EnsurePending(pendingForms), (Resolver)RT.ReaderResolverVar.deref());
@@ -222,9 +221,10 @@ namespace clojure.lang
             }
         }
 
-        static private Object read(PushbackTextReader r, 
-            bool eofIsError, object eofValue, 
-            char? returnOn, object returnOnValue, 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
+        static private Object read(PushbackTextReader r,
+            bool eofIsError, object eofValue,
+            char? returnOn, object returnOnValue,
             bool isRecursive, object opts, object pendingForms,
             Resolver resolver)
         {
@@ -237,8 +237,7 @@ namespace clojure.lang
             {
                 for (; ; )
                 {
-                    var pfl = pendingForms as LinkedList<Object>;
-                    if (pfl != null && pfl.Count != 0)
+                    if (pendingForms is LinkedList<Object> pfl && pfl.Count != 0)
                     {
                         object val = pfl.First.Value;
                         pfl.RemoveFirst();
@@ -292,11 +291,7 @@ namespace clojure.lang
 
                     //string token = readToken(r, (char)ch);
                     //return RT.suppressRead() ? null : interpretToken(token);
-                    string rawToken;
-                    string token;
-                    string mask;
-                    bool eofSeen;
-                    readToken(r, (char)ch, out rawToken, out token, out mask, out eofSeen);
+                    readToken(r, (char)ch, out string rawToken, out string token, out string mask, out bool eofSeen);
                     if (eofSeen)
                     {
                         if (eofIsError)
@@ -311,11 +306,9 @@ namespace clojure.lang
                 if (isRecursive)
                     throw;
 
-                LineNumberingTextReader lntr = r as LineNumberingTextReader;
-                if (lntr == null)
-                    throw;
-
-                throw new ReaderException(lntr.LineNumber, lntr.ColumnNumber, e);
+                if (r is LineNumberingTextReader lntr)
+                    throw new ReaderException(lntr.LineNumber, lntr.ColumnNumber, e);
+                throw;
             }
         }
 
@@ -334,6 +327,7 @@ namespace clojure.lang
                 r.Unread(ch);
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static internal bool isWhitespace(int ch)
         {
             return Char.IsWhiteSpace((char)ch) || ch == ',';
@@ -355,6 +349,7 @@ namespace clojure.lang
             return -1;
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static int readUnicodeChar(string token, int offset, int length, int radix)
         {
             if (token.Length != offset + length)
@@ -370,6 +365,7 @@ namespace clojure.lang
             return (char)uc;
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static int readUnicodeChar(PushbackTextReader r, int initch, int radix, int length, bool exact)
         {
 
@@ -400,15 +396,14 @@ namespace clojure.lang
         #region  Other
 
         // Sentinel values for reading lists
-        static readonly object READ_EOF = new object();
-        static readonly object READ_FINISHED = new object();
+        static readonly object READ_EOF = new();
+        static readonly object READ_FINISHED = new();
 
         static List<Object> ReadDelimitedList(char delim, PushbackTextReader r, bool isRecursive, object opts, object pendingForms)
         {
-            LineNumberingTextReader lntr = r as LineNumberingTextReader;
-            int firstLine = lntr != null ? lntr.LineNumber : -1;
+            int firstLine = r is LineNumberingTextReader lntr ? lntr.LineNumber : -1;
 
-            List<Object> a = new List<object>();
+            List<Object> a = new();
             Resolver resolver = (Resolver)RT.ReaderResolverVar.deref();
 
             for (; ; )
@@ -432,6 +427,7 @@ namespace clojure.lang
             }
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static Symbol garg(int n)
         {
             return Symbol.intern(null, (n == -1 ? "rest" : ("p" + n)) + "__" + RT.nextID() + "#");
@@ -442,9 +438,10 @@ namespace clojure.lang
 
         #region Reading tokens
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static string readSimpleToken(PushbackTextReader r, char initch)
         {
-            StringBuilder sb = new StringBuilder();
+            StringBuilder sb = new();
             sb.Append(initch);
 
             for (; ; )
@@ -460,15 +457,16 @@ namespace clojure.lang
         }
 
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static void readToken(PushbackTextReader r, char initch, out String rawToken, out String token, out String mask, out bool eofSeen)
         {
             bool allowSymEscape = RT.booleanCast(RT.AllowSymbolEscapeVar.deref());
 
             bool rawMode = false;
 
-            StringBuilder sbRaw = new StringBuilder();
-            StringBuilder sbToken = new StringBuilder();
-            StringBuilder sbMask = new StringBuilder();
+            StringBuilder sbRaw = new();
+            StringBuilder sbToken = new();
+            StringBuilder sbMask = new();
 
             if (allowSymEscape && initch == '|')
             {
@@ -566,12 +564,19 @@ namespace clojure.lang
             throw new ArgumentException("Invalid token: " + rawToken);
         }
 
+        // Java originals, for comparison
+        //static Pattern symbolPat = Pattern.compile("[:]?([\\D&&[^/]].*/)?(/|[\\D&&[^/]][^/]*)");
+        //static Pattern arraySymbolPat = Pattern.compile("([\\D&&[^/:]].*)/([1-9])");
 
         //static Regex symbolPat = new Regex("[:]?([\\D&&[^/]].*/)?(/|[\\D&&[^/]][^/]*)");
-        static Regex symbolPat = new Regex("^[:]?([^\\p{Nd}/].*/)?(/|[^\\p{Nd}/][^/]*)$");
-        static Regex keywordPat = new Regex("^[:]?([^/].*/)?(/|[^/][^/]*)$");
+        //static readonly Regex arraySymbolPat = new Regex("([\\D&&[^/:]].*)/([1-9])");
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA1801:ReviewUnusedParameters", MessageId = "maskName")]
+        static readonly Regex symbolPat = new("^[:]?([^\\p{Nd}/].*/)?(/|[^\\p{Nd}/][^/]*)$");
+        static readonly Regex arraySymbolPat = new("^([^\\p{Nd}/].*/)([1-9])$");
+        static readonly Regex keywordPat = new("^[:]?([^/].*/)?(/|[^/][^/]*)$");
+        static readonly Regex argPat = new("^%(?:(&)|([1-9][0-9]*))?$");
+
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Standard API")]
         private static void ExtractNamesUsingMask(string token, string maskNS, string maskName, out string ns, out string name)
         {
             if (String.IsNullOrEmpty(maskNS))
@@ -586,6 +591,7 @@ namespace clojure.lang
             }
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static object matchSymbol(string token, string mask, Resolver resolver)
         {
             Match m = symbolPat.Match(mask);
@@ -594,21 +600,19 @@ namespace clojure.lang
             {
                 string maskNS = m.Groups[1].Value;
                 string maskName = m.Groups[2].Value;
-                if (maskNS != null && maskNS.EndsWith(":/")
-                    || maskName.EndsWith(":")
-                    || mask.IndexOf("::", 1) != -1)
+                if (maskNS != null && maskNS.EndsWith(":/", StringComparison.Ordinal)
+                    || maskName.EndsWith(":", StringComparison.Ordinal)
+                    || mask.IndexOf("::", 1, StringComparison.Ordinal) != -1)
                     return null;
 
-                if (mask.StartsWith("::"))
+                if (mask.StartsWith("::", StringComparison.Ordinal))
                 {
                     Match m2 = keywordPat.Match(mask.Substring(2));
                     if (!m2.Success)
                         return null;
 
 
-                    string ns;
-                    string name;
-                    ExtractNamesUsingMask(token.Substring(2), m2.Groups[1].Value, m2.Groups[2].Value, out ns, out name);
+                    ExtractNamesUsingMask(token.Substring(2), m2.Groups[1].Value, m2.Groups[2].Value, out string ns, out string name);
                     Symbol ks = Symbol.intern(ns, name);
 
                     if (resolver != null)
@@ -646,16 +650,23 @@ namespace clojure.lang
                     Match m2 = keywordPat.Match(mask.Substring(1));
                     if (!m2.Success)
                         return null;
-                    string ns;
-                    string name;
-                    ExtractNamesUsingMask(token.Substring(1), m2.Groups[1].Value, m2.Groups[2].Value, out ns, out name);
+                    ExtractNamesUsingMask(token.Substring(1), m2.Groups[1].Value, m2.Groups[2].Value, out string ns, out string name);
                     return Keyword.intern(ns, name);
                 }
                 else
                 {
-                    string ns;
-                    string name;
-                    ExtractNamesUsingMask(token, maskNS, maskName, out ns, out name);
+                    ExtractNamesUsingMask(token, maskNS, maskName, out string ns, out string name);
+                    return Symbol.intern(ns, name);
+                }
+            }
+            else
+            {
+                Match m3 = arraySymbolPat.Match(mask);
+                if (m3.Success)
+                {
+                    string maskNS = m3.Groups[1].Value;
+                    string maskName = m3.Groups[2].Value;
+                    ExtractNamesUsingMask(token, maskNS, maskName, out string ns, out string name);
                     return Symbol.intern(ns, name);
                 }
             }
@@ -775,8 +786,8 @@ namespace clojure.lang
 
         public static string VbarEscape(string s)
         {
-            StringBuilder sb = new StringBuilder();
-            sb.Append("|");
+            StringBuilder sb = new();
+            sb.Append('|');
 
             foreach (char c in s)
             {
@@ -784,7 +795,7 @@ namespace clojure.lang
                 if (c == '|')
                     sb.Append('|');
             }
-            sb.Append("|");
+            sb.Append('|');
             return sb.ToString();
         }
 
@@ -792,13 +803,14 @@ namespace clojure.lang
 
         #region Reading numbers
 
-        static Regex intRE = new Regex("^([-+]?)(?:(0)|([1-9][0-9]*)|0[xX]([0-9A-Fa-f]+)|0([0-7]+)|([1-9][0-9]?)[rR]([0-9A-Za-z]+)|0[0-9]+)(N)?$");
-        static Regex ratioRE = new Regex("^([-+]?[0-9]+)/([0-9]+)$");
-        static Regex floatRE = new Regex("^([-+]?[0-9]+(\\.[0-9]*)?([eE][-+]?[0-9]+)?)(M)?$");
+        static readonly Regex intRE = new("^([-+]?)(?:(0)|([1-9][0-9]*)|0[xX]([0-9A-Fa-f]+)|0([0-7]+)|([1-9][0-9]?)[rR]([0-9A-Za-z]+)|0[0-9]+)(N)?$");
+        static readonly Regex ratioRE = new("^([-+]?[0-9]+)/([0-9]+)$");
+        static readonly Regex floatRE = new("^([-+]?[0-9]+(\\.[0-9]*)?([eE][-+]?[0-9]+)?)(M)?$");
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static object readNumber(PushbackTextReader r, char initch)
         {
-            StringBuilder sb = new StringBuilder();
+            StringBuilder sb = new();
             sb.Append(initch);
 
             for (; ; )
@@ -864,8 +876,7 @@ namespace clojure.lang
                 if (m.Groups[8].Success) // N suffix
                     return BigInt.fromBigInteger(bn);
 
-                long ln;
-                if (bn.AsInt64(out ln))
+                if (bn.AsInt64(out long ln))
                     return Numbers.num(ln);
 
                 return BigInt.fromBigInteger(bn);
@@ -887,7 +898,7 @@ namespace clojure.lang
                 {
                     return (object)Double.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
                 }
-                catch (OverflowException)
+                catch (OverflowException)  // Upstream has no catch
                 {
                     // Mono and .NET Framework throw on out-of-range input where Double.parseDouble
                     // and .NET Core saturate. Underflow returns zero, so only overflow reaches this.
@@ -916,8 +927,6 @@ namespace clojure.lang
 
         public abstract class ReaderBase : AFn
         {
-            [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1725:ParameterNamesShouldMatchBaseDeclaration", MessageId = "2#")]
-            [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1725:ParameterNamesShouldMatchBaseDeclaration", MessageId = "3#")]
             public override object invoke(object arg1, object arg2, object opts, object pendingForms)
             {
                 return Read((PushbackTextReader)arg1, (Char)arg2, opts, pendingForms);
@@ -950,14 +959,14 @@ namespace clojure.lang
                     return '\f';
                 else if (token.Equals("return"))
                     return '\r';
-                else if (token.StartsWith("u"))
+                else if (token.StartsWith("u", StringComparison.Ordinal))
                 {
                     char c = (char)readUnicodeChar(token, 1, 4, 16);
                     if (c >= '\uD800' && c <= '\uDFFF') // surrogate code unit?
                         throw new InvalidOperationException("Invalid character constant: \\u" + ((int)c).ToString("x"));
                     return c;
                 }
-                else if (token.StartsWith("o"))
+                else if (token.StartsWith("o", StringComparison.Ordinal))
                 {
                     int len = token.Length - 1;
                     if (len > 3)
@@ -979,7 +988,7 @@ namespace clojure.lang
         {
             protected override object Read(PushbackTextReader r, char doublequote, object opts, object pendingForms)
             {
-                StringBuilder sb = new StringBuilder();
+                StringBuilder sb = new();
 
                 for (int ch = r.Read(); ch != '"'; ch = r.Read())
                 {
@@ -1087,16 +1096,19 @@ namespace clojure.lang
                 IObj s = (IObj)PersistentList.create((IList)list);
                 if (startLine != -1)
                 {
-                    return s.withMeta(RT.map(
-                        RT.LineKey, startLine, // This is what is supported by the JVM version
-                        RT.ColumnKey, startCol,
-                        // We add a :source-span key, value is map with the other values.
-                        // A map is used here so that we are print-dup--serializable.
-                        RT.SourceSpanKey, RT.map(
+                    Object meta = RT.meta(s);
+                    meta = RT.assoc(meta, RT.LineKey, RT.get(meta, RT.LineKey, startLine));
+                    meta = RT.assoc(meta, RT.ColumnKey, RT.get(meta, RT.ColumnKey, startCol));
+                    // We add a :source-span key, value is map with the other values.
+                    // A map is used here so that we are print-dup--serializable.
+                    meta = RT.assoc(meta, RT.SourceSpanKey, RT.get(meta, RT.SourceSpanKey, RT.map(
                             RT.StartLineKey, startLine,
                             RT.StartColumnKey, startCol,
                             RT.EndLineKey, lntr.LineNumber,
                             RT.EndColumnKey, lntr.ColumnNumber)));
+
+                    return s.withMeta((IPersistentMap)meta);
+
                 }
                 else
                     return s;
@@ -1147,11 +1159,6 @@ namespace clojure.lang
         // ::a{:c 1}  => {:a.b/c 1}  (where a is aliased to a.b)
         public sealed class NamespaceMapReader : AFn
         {
-            [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Maintainability", "CA1502:AvoidExcessiveComplexity"), 
-             System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1725:ParameterNamesShouldMatchBaseDeclaration", MessageId = "0#"), 
-             System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1725:ParameterNamesShouldMatchBaseDeclaration", MessageId = "2#"), 
-             System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1725:ParameterNamesShouldMatchBaseDeclaration", MessageId = "3#"),
-             System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1725:ParameterNamesShouldMatchBaseDeclaration", MessageId = "1#")]
             public override object invoke(object reader, object colon, object opts, object pendingForms)
             {
 
@@ -1168,11 +1175,11 @@ namespace clojure.lang
                 if (isWhitespace(nextChar))
                 {
                     // the #:: { } case or an error
-                    if ( auto )
+                    if (auto)
                     {
                         while (isWhitespace(nextChar))
                             nextChar = r.Read();
-                        if ( nextChar != '{')
+                        if (nextChar != '{')
                         {
                             Unread(r, nextChar);
                             throw new Exception("Namespaced map must specify a namespace");
@@ -1184,11 +1191,11 @@ namespace clojure.lang
                         throw new Exception("Namespaced map must specify a namespace");
                     }
                 }
-                else if ( nextChar != '{')
+                else if (nextChar != '{')
                 {
                     // #:foo { } or #::foo { }
                     Unread(r, nextChar);
-                    osym = read(r, true, null, false, opts,pendingForms);
+                    osym = read(r, true, null, false, opts, pendingForms);
                     nextChar = r.Read();
                     while (isWhitespace(nextChar))
                         nextChar = r.Read();
@@ -1220,7 +1227,7 @@ namespace clojure.lang
                         else
                         {
                             Namespace rns = Compiler.CurrentNamespace.LookupAlias(ssym);
-                            resolvedNS = rns != null ? rns.Name : null;
+                            resolvedNS = rns?.Name;
                         }
 
                         if (resolvedNS == null)
@@ -1265,7 +1272,7 @@ namespace clojure.lang
                             {
                                 if (s.Namespace == null)
                                     key = Symbol.intern(ns, s.Name);
-                                else if ( s.Namespace.Equals("_"))
+                                else if (s.Namespace.Equals("_"))
                                     key = Symbol.intern(null, s.Name);
                             }
                         }
@@ -1283,12 +1290,11 @@ namespace clojure.lang
 
         public sealed class SymbolicValueReader : ReaderBase
         {
-            static IPersistentMap _specials = PersistentHashMap.create(
+            static readonly IPersistentMap _specials = PersistentHashMap.create(
                 Symbol.intern("Inf"), Double.PositiveInfinity,
                 Symbol.intern("-Inf"), Double.NegativeInfinity,
                 Symbol.intern("NaN"), Double.NaN);
 
-            [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2201:DoNotRaiseReservedExceptionTypes")]
             protected override object Read(PushbackTextReader r, char c, object opts, object pendingForms)
             {
                 object o = read(r, true, null, true, opts, EnsurePending(pendingForms));
@@ -1365,16 +1371,14 @@ namespace clojure.lang
                 }
             }
 
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
             static object syntaxQuote(object form)
             {
-                bool checkMeta;
-                object ret = AnalyzeSyntaxQuote(form, out checkMeta);
+                object ret = AnalyzeSyntaxQuote(form, out bool checkMeta);
 
                 if (checkMeta)
                 {
-                    IObj formAsIobj = form as IObj;
-
-                    if (formAsIobj != null && formAsIobj.meta() != null)
+                    if (form is IObj formAsIobj && formAsIobj.meta() != null)
                     {
                         //filter line numbers & source span info
                         IPersistentMap newMeta = formAsIobj.meta().without(RT.LineKey).without(RT.ColumnKey).without(RT.SourceSpanKey);
@@ -1386,7 +1390,6 @@ namespace clojure.lang
                 return ret;
             }
 
-            [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Maintainability", "CA1502:AvoidExcessiveComplexity")]
             private static object AnalyzeSyntaxQuote(object form, out bool checkMeta)
             {
                 checkMeta = true;
@@ -1400,7 +1403,7 @@ namespace clojure.lang
                 {
                     Resolver resolver = (Resolver)RT.ReaderResolverVar.deref();
 
-                    if (sym.Namespace == null && sym.Name.EndsWith("#"))
+                    if (sym.Namespace == null && sym.Name.EndsWith("#", StringComparison.Ordinal))
                     {
                         IPersistentMap gmap = (IPersistentMap)GENSYM_ENV.deref();
                         if (gmap == null)
@@ -1412,7 +1415,7 @@ namespace clojure.lang
                                                                               + "__" + RT.nextID() + "__auto__")));
                         sym = gs;
                     }
-                    else if (sym.Namespace == null && sym.Name.EndsWith("."))
+                    else if (sym.Namespace == null && sym.Name.EndsWith(".", StringComparison.Ordinal))
                     {
                         Symbol csym = Symbol.intern(null, sym.Name.Substring(0, sym.Name.Length - 1));
                         if (resolver != null)
@@ -1422,26 +1425,25 @@ namespace clojure.lang
                                 csym = rc;
                         }
                         else
-                        {
                             csym = Compiler.resolveSymbol(csym);
-                            sym = Symbol.intern(null, csym.Name + ".");
-                        }
+                        sym = Symbol.intern(null, csym.Name + ".");
+
                     }
-                    else if (sym.Namespace == null && sym.Name.StartsWith("."))
+                    else if (sym.Namespace == null && sym.Name.StartsWith(".", StringComparison.Ordinal))
                     {
                         // simply quote method names
                     }
-                    else if ( resolver != null )
+                    else if (resolver != null)
                     {
                         Symbol nsym = null;
-                        if ( sym.Namespace != null )
+                        if (sym.Namespace != null)
                         {
                             Symbol alias = Symbol.intern(null, sym.Namespace);
                             nsym = resolver.ResolveClass(alias);
                             if (nsym == null)
                                 nsym = resolver.ResolveAlias(alias);
                         }
-                        if ( nsym != null )
+                        if (nsym != null)
                         {
                             //Classname/foo => package.qualified.Classname/foo
                             sym = Symbol.intern(nsym.Name, sym.Name);
@@ -1468,7 +1470,7 @@ namespace clojure.lang
                         if (t != null)
                         {
                             // Classname/foo -> package.qualified.Classname/foo
-                            sym = Symbol.intern(t.Name, sym.Name);
+                            sym = Symbol.intern(t.FullName, sym.Name);
                         }
                         else
                             sym = Compiler.resolveSymbol(sym);
@@ -1496,14 +1498,12 @@ namespace clojure.lang
                         return RT.list(APPLY, HASHMAP, RT.list(SEQ, RT.cons(CONCAT, sqExpandList(keyvals.seq()))));
                     }
 
-                    IPersistentVector v = form as IPersistentVector;
-                    if (v != null)
+                    if (form is IPersistentVector v)
                     {
                         return RT.list(APPLY, VECTOR, RT.list(SEQ, RT.cons(CONCAT, sqExpandList(v.seq()))));
                     }
 
-                    IPersistentSet s = form as IPersistentSet;
-                    if (s != null)
+                    if (form is IPersistentSet s)
                     {
                         return RT.list(APPLY, HASHSET, RT.list(SEQ, RT.cons(CONCAT, sqExpandList(s.seq()))));
                     }
@@ -1531,6 +1531,7 @@ namespace clojure.lang
             }
 
 
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
             private static ISeq sqExpandList(ISeq seq)
             {
                 IPersistentVector ret = PersistentVector.EMPTY;
@@ -1550,6 +1551,7 @@ namespace clojure.lang
                 return ret.seq();
             }
 
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
             private static IPersistentVector flattenMap(object form)
             {
                 IPersistentVector keyvals = PersistentVector.EMPTY;
@@ -1592,11 +1594,13 @@ namespace clojure.lang
         #region Unquote helpers
 
         // Per rev 1184
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static bool isUnquote(object form)
         {
             return form is ISeq && Util.equals(RT.first(form), UNQUOTE);
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         static bool isUnquoteSplicing(object form)
         {
             return form is ISeq && Util.equals(RT.first(form), UNQUOTE_SPLICING);
@@ -1615,7 +1619,7 @@ namespace clojure.lang
                 int ch = r.Read();
                 if (ch == -1)
                     throw new EndOfStreamException("EOF while reading character");
-                IFn fn = _dispatchMacros[ch];
+                IFn fn = ch < _dispatchMacros.Length ? _dispatchMacros[ch] : null;
                 // Try the ctor reader first
                 if (fn == null)
                 {
@@ -1660,8 +1664,10 @@ namespace clojure.lang
                         metaAsMap = RT.map(RT.TagKey, meta);
                     else if (meta is Keyword)
                         metaAsMap = RT.map(meta, true);
+                    else if (meta is IPersistentVector)
+                        metaAsMap = RT.map(RT.ParamTagsKey, meta);
                     else if ((metaAsMap = meta as IPersistentMap) == null)
-                        throw new ArgumentException("Metadata must be Symbol,Keyword,String or Map");
+                        throw new ArgumentException("Metadata must be Symbol,Keyword,String,Vector or Map");
                 }
 
                 object o = ReadAux(r, opts, pendingForms);
@@ -1678,8 +1684,7 @@ namespace clojure.lang
                                 RT.EndColumnKey, lntr.ColumnNumber)));
                     }
 
-                    IReference iref = o as IReference;
-                    if (iref != null)
+                    if (o is IReference iref)
                     {
                         iref.resetMeta(metaAsMap);
                         return o;
@@ -1725,7 +1730,7 @@ namespace clojure.lang
         {
             protected override object Read(PushbackTextReader r, char doublequote, object opts, object pendingForms)
             {
-                StringBuilder sb = new StringBuilder();
+                StringBuilder sb = new();
                 for (int ch = r.Read(); ch != '"'; ch = r.Read())
                 {
                     if (ch == -1)
@@ -1747,7 +1752,6 @@ namespace clojure.lang
 
         #region Fn and Arg readers
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "Fn")]
         public sealed class FnReader : ReaderBase
         {
             //static ListReader _listReader = new ListReader();
@@ -1800,29 +1804,24 @@ namespace clojure.lang
         {
             protected override object Read(PushbackTextReader r, char pct, object opts, object pendingForms)
             {
-                //if (ARG_ENV.deref() == null)
-                //    return interpretToken(readToken(r, '%'));
+                var token = readSimpleToken(r, '%');
+
                 if (ARG_ENV.deref() == null)
                 {
-                    return InterpretToken(readSimpleToken(r, '%'), null);
+                    return InterpretToken(token, null);
                 }
 
-                int ch = r.Read();
-                Unread(r, ch);
-                //% alone is first arg
-                if (ch == -1 || isWhitespace(ch) || isTerminatingMacro(ch))
-                {
-                    return registerArg(1);
-                }
-                //object n = ReadAux(r, true, null, true, opts, pendingForms);
-                object n = ReadAux(r, opts, EnsurePending(pendingForms));
-                if (n.Equals(Compiler.AmpersandSym))
-                    return registerArg(-1);
-                if (!Util.IsNumeric(n))
+                Match m = argPat.Match(token);
+                if (!m.Success)
                     throw new ArgumentException("arg literal must be %, %& or %integer");
-                return registerArg(Util.ConvertToInt(n));
+
+                if (m.Groups[1].Success) // %&
+                    return registerArg(-1);
+
+                return registerArg(m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 1);
             }
 
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
             static Symbol registerArg(int n)
             {
                 PersistentTreeMap argsyms = (PersistentTreeMap)ARG_ENV.deref();
@@ -1868,19 +1867,19 @@ namespace clojure.lang
                         return RT.var(vs.Namespace, vs.Name);  //Compiler.resolve((Symbol) RT.second(o),true);
                     }
 
-                    if (fs.Name.EndsWith("."))
+                    if (fs.Name.EndsWith(".", StringComparison.Ordinal))
                     {
                         Object[] args = RT.toArray(RT.next(o));
                         //return Reflector.InvokeConstructor(RT.classForName(fs.Name.Substring(0, fs.Name.Length - 1)), args);
                         // I think the JVM code is wrong here
                         string s = fs.ToString();
-                        return RT.EvalReaderInvokeConstructorVar.invoke(RT.classForNameE(s.Substring(0, s.Length - 1)), args);
+                        return RT.EvalReaderInvokeConstructorVar.invoke(RT.classForNameE(s.Substring(0, s.Length - 1)), args);  // Upstream: Reflector.InvokeConstructor
                     }
                     if (Compiler.NamesStaticMember(fs))
                     {
 
                         Object[] args = RT.toArray(RT.next(o));
-                        return RT.EvalReaderInvokeStaticMethodVar.invoke(fs.Namespace, fs.Name, args);
+                        return RT.EvalReaderInvokeStaticMethodVar.invoke(fs.Namespace, fs.Name, args);  // Upstream: Reflector.InvokeStaticMethod
                     }
 
                     Object v = Compiler.maybeResolveIn(Compiler.CurrentNamespace, fs);
@@ -1924,8 +1923,7 @@ namespace clojure.lang
             }
 
 
-            [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA1801:ReviewUnusedParameters", MessageId = "opts"), 
-             System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA1801:ReviewUnusedParameters", MessageId = "pendingForms")]
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Standard API")]
             static object ReadTagged(object o, Symbol tag, object opts, object pendingForms)
             {
                 ILookup dataReaders = (ILookup)RT.DataReadersVar.deref();
@@ -1946,8 +1944,7 @@ namespace clojure.lang
                 return dataReader.invoke(o);
             }
 
-            [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA1801:ReviewUnusedParameters", MessageId = "opts"), 
-             System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA1801:ReviewUnusedParameters", MessageId = "pendingForms")]
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Standard API")]
             static object ReadRecord(object form, Symbol recordName, object opts, object pendingForms)
             {
                 bool readeval = RT.booleanCast(RT.ReadEvalVar.deref());
@@ -1955,14 +1952,10 @@ namespace clojure.lang
                     throw new InvalidOperationException("Record construction syntax can only be used when *read-eval* == true ");
 
                 Type recordType = RT.classForNameE(recordName.ToString());
-
-                IPersistentVector recordEntries;
-                IPersistentMap vals;
-
-                object ret = null;
                 ConstructorInfo[] allCtors = recordType.GetConstructors();
 
-                if ((recordEntries = form as IPersistentVector) != null)
+                object ret;
+                if (form is IPersistentVector recordEntries)
                 {
                     // shortForm
                     bool ctorFound = false;
@@ -1973,9 +1966,9 @@ namespace clojure.lang
                     if (!ctorFound)
                         throw new ArgumentException(String.Format("Unexpected number of constructor arguments to {0}: got {1}", recordType.ToString(), recordEntries.count()));
 
-                    ret = RT.EvalReaderInvokeConstructorVar.invoke(recordType, RT.toArray(recordEntries));
+                    ret = RT.EvalReaderInvokeConstructorVar.invoke(recordType, RT.toArray(recordEntries));  // Upstream: Reflector.InvokeConstructor
                 }
-                else if ((vals = form as IPersistentMap) != null)
+                else if (form is IPersistentMap vals)
                 {
                     for (ISeq s = RT.keys(vals); s != null; s = s.next())
                     {
@@ -1983,7 +1976,7 @@ namespace clojure.lang
                             throw new ArgumentException(String.Format("Unreadable defrecord form: key must be of type clojure.lang.Keyword, got {0}", s.first().ToString()));
                     }
 
-                    ret = RT.EvalReaderInvokeStaticMethodVar.invoke(recordType, "create", new Object[] { vals });
+                    ret = RT.EvalReaderInvokeStaticMethodVar.invoke(recordType, "create", new Object[] { vals });  // Upstream: Reflector.InvokeStaticMethod
                 }
                 else
                 {
@@ -2016,8 +2009,7 @@ namespace clojure.lang
         {
             if (RT.booleanCast(READ_COND_ENV.deref()))
             {
-                IPersistentMap optsMap = opts as IPersistentMap;
-                if (optsMap != null)
+                if (opts is IPersistentMap optsMap)
                 {
                     Object readCond = optsMap.valAt(OPT_READ_COND);
                     return COND_PRESERVE.Equals(readCond);
@@ -2094,9 +2086,9 @@ namespace clojure.lang
             return custom != null && custom.contains(feature);
         }
 
-        static readonly object READ_STARTED = new object();
+        static readonly object READ_STARTED = new();
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly", MessageId = "read")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         public static Object readCondDelimited(PushbackTextReader r, bool splicing, object opts, object pendingForms)
         {
             object result = READ_STARTED;
@@ -2104,8 +2096,7 @@ namespace clojure.lang
             Boolean toplevel = (pendingForms == null);
             pendingForms = EnsurePending(pendingForms);
 
-            LineNumberingTextReader lntr = r as LineNumberingTextReader;
-            int firstLine = lntr != null ? lntr.LineNumber : -1;
+            int firstLine = r is LineNumberingTextReader lntr ? lntr.LineNumber : -1;
 
             for (; ; )
             {
@@ -2135,7 +2126,7 @@ namespace clojure.lang
 
                         //Read the form corresponding to the feature, and assign it to result if everything is kosher
 
-                        form = read(r, false, READ_EOF, ')', READ_FINISHED, true, opts, pendingForms, (Resolver) RT.ReaderResolverVar.deref());
+                        form = read(r, false, READ_EOF, ')', READ_FINISHED, true, opts, pendingForms, (Resolver)RT.ReaderResolverVar.deref());
 
                         if (form == READ_EOF)
                         {
@@ -2188,9 +2179,7 @@ namespace clojure.lang
 
             if (splicing)
             {
-                IList<Object> resultAsList = result as IList<object>;
-
-                if (resultAsList == null)
+                if (!(result is IList<object> resultAsList))
                     throw new ArgumentException("Spliced form list in read-cond-splicing must implement IList<Object>");
 
                 if (toplevel)
@@ -2213,6 +2202,7 @@ namespace clojure.lang
             }
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "ClojureJVM name match")]
         private static void checkConditionalAllowed(Object opts)
         {
             IPersistentMap mopts = (IPersistentMap)opts;
@@ -2226,8 +2216,13 @@ namespace clojure.lang
         #region ReaderException
 
         [Serializable]
-        public sealed class ReaderException : Exception
+        public sealed class ReaderException : Exception, IExceptionInfo
         {
+
+            public const String ERR_NS = "clojure.error";
+            public static readonly Keyword ERR_LINE = Keyword.intern(ERR_NS, "line");
+            public static readonly Keyword ERR_COLUMN = Keyword.intern(ERR_NS, "column");
+
             readonly int _line;
 
             public int Line
@@ -2242,17 +2237,21 @@ namespace clojure.lang
                 get { return _column; }
             }
 
+            readonly IPersistentMap _data;
+
             public ReaderException(int line, int column, Exception e)
                 : base(null, e)
             {
                 _line = line;
                 _column = column;
+                _data = RT.map(ERR_LINE, line, ERR_COLUMN, column);
             }
 
             public ReaderException()
             {
                 _line = -1;
                 _column = -1;
+                _data = null;
             }
 
             public ReaderException(string msg)
@@ -2260,6 +2259,7 @@ namespace clojure.lang
             {
                 _line = -1;
                 _column = -1;
+                _data = null;
             }
 
             public ReaderException(string msg, Exception innerException)
@@ -2267,6 +2267,7 @@ namespace clojure.lang
             {
                 _line = -1;
                 _column = -1;
+                _data = null;
             }
 
             private ReaderException(SerializationInfo info, StreamingContext context)
@@ -2274,6 +2275,7 @@ namespace clojure.lang
             {
                 _line = info.GetInt32("Line");
                 _column = info.GetInt32("Column");
+                _data = (IPersistentMap)info.GetValue("Data", typeof(IPersistentMap));
             }
 
             [System.Security.SecurityCritical]
@@ -2281,11 +2283,17 @@ namespace clojure.lang
             {
                 if (info == null)
                 {
-                    throw new ArgumentNullException("info");
+                    throw new ArgumentNullException(nameof(info));
                 }
                 base.GetObjectData(info, context);
                 info.AddValue("Line", this._line, typeof(int));
                 info.AddValue("Column", this._column, typeof(int));
+                info.AddValue("Data", this._data, typeof(IPersistentMap));
+            }
+
+            public IPersistentMap getData()
+            {
+                return _data;
             }
         }
 
