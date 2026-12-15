@@ -36,6 +36,7 @@ Using MAGIC on your own library:
 
 - [Porting a Clojure library to MAGIC](./docs/porting-libraries-to-magic.md): the four steps, then testing and CI.
 - [Writing cross-platform Clojure](./docs/writing-cross-platform-clojure.md): `.cljc` source patterns for code that runs on both the JVM and the CLR.
+- [Clojure divergences](./docs/clojure-divergences.md): where MAGIC differs from JVM Clojure or ClojureCLR, and why.
 - [Declaring CLR dependencies](./docs/clr-dependency-files.md): `deps-clr.edn` vs a `:clr` alias, when the CLR needs different deps than the JVM.
 - [The `nos` CLI](./docs/nos-cli.md): how a task is found, `nos build` and `nos test`, and the `magic.edn` surface.
 - [A library's C# assembly](./docs/native-assemblies.md): getting a committed C# DLL into the process, where `:import` alone does not, and how `nos build` ships it.
