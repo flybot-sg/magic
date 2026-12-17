@@ -1,5 +1,5 @@
 (ns magic.test.reify
-  (:require [clojure.test :refer [deftest is are]]
+  (:require [clojure.test :refer [deftest is are testing]]
             [magic.test.common :refer [compile-error-cause]]))
 
 (deftest direct-interop
@@ -48,14 +48,18 @@
 
 (deftest metadata
   (are [expected expr] (= expected expr)
-    :bar (let [r ^{:foo :bar}
-               (reify clojure.lang.Counted
-                 (count [_] 9))]
-           (:foo (meta r)))
-    [:bar {:baz :qux}] (let [r ^{:foo :bar}
-                             (reify clojure.lang.Counted
-                               (count [_] 9))]
-                         [(:foo (meta r)) (meta (with-meta r {:baz :qux}))])))
+    nil (meta (reify clojure.lang.Counted
+                (count [_] 9)))
+    [{:foo :bar} {:baz :qux}] (let [r ^{:foo :bar}
+                                    (reify clojure.lang.Counted
+                                      (count [_] 9))]
+                                [(meta r) (meta (with-meta r {:baz :qux}))]))
+  (testing "CLJ-2945 Reify form and obj meta"
+    (are [m x] (= (set (keys m)) x)
+      (meta (reify clojure.lang.ILookup)) #{}
+      (meta ^:foo (reify clojure.lang.ILookup)) #{:foo}
+      (meta (macroexpand-1 '(reify clojure.lang.ILookup))) #{:line :column :source-span}
+      (meta (macroexpand-1 '^:foo (reify clojure.lang.ILookup))) #{:line :column :foo :source-span})))
 
 (deftest fallbacks
   (is (= 8
