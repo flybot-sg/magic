@@ -344,6 +344,20 @@ The JVM reads a double through `BigDecimal.valueOf`, which uses its shortest dec
 
 On the JVM, a `Character` is not a `Number`. ClojureCLR and MAGIC use the UTF-16 code of a `Char` in arithmetic.
 
+### Unsigned types
+
+| Form | JVM | MAGIC | ClojureCLR |
+|---|---|---|---|
+| `(byte -1)` | `-1` | throws `ArgumentException` | throws `ArgumentException` |
+| `(byte 200)` | throws `IllegalArgumentException` | `200` | `200` |
+| `(vec (byte-array [-1 200]))` | `[-1 -56]` | `[255 200]` | `[255 200]` |
+| `((fn [^double x] (byte x)) -0.5)` | `0` | throws `ArgumentException` | `0` |
+| `((fn [^double x] (uint x)) -0.5)`, `((fn [^double x] (ulong x)) -0.5)` | no `uint` or `ulong` | throws `ArgumentException` | `0` |
+
+On the JVM, a byte is signed, from -128 to 127. ClojureCLR and MAGIC map `byte` and `byte-array` to `System.Byte`, which is unsigned, from 0 to 255, so a `byte[]` passes as is to .NET APIs such as streams and encodings. `sbyte` is the signed one. `byte-array` wraps a value out of range on both.
+
+MAGIC checks a primitive double against an unsigned type's range before truncating it, as the JVM does for `char`, its only unsigned type. So `-0.5` throws for `byte`, `ushort`, `uint` and `ulong`, but `(byte (identity -0.5))` gives `0`. ClojureCLR has no cast from a double to these types: it boxes the double, then truncates it.
+
 ### Exception from a narrowing cast
 
 | Form | JVM | MAGIC | ClojureCLR |
