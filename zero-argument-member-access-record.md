@@ -18,7 +18,7 @@ All three rewrite `(.foo x)` to `(. x foo)` and `(.-foo x)` to `(. x -foo)`. too
 | `.-foo`, type known | field only | field → property; neither → falls back to the runtime lookup, which does call methods | property > field, never a method; neither → compile error |
 | `.-foo`, type unknown | field only | same runtime lookup as `.foo` | same call site as `.foo`; the `-` is ignored |
 | `(. x (foo))` | method only | method only | method if one is found at compile time; otherwise falls back to the zero-arity call site, which also reads fields and properties |
-| `set!`, type known | field; if a zero-arg method exists → "Invalid assignment target" | field → property; method → "Invalid assignment target" | property > field; on a method, a missing member, or an untyped `.-foo` it compiles to nothing |
+| `set!`, type known | field; if a zero-arg method exists → "Invalid assignment target", also on `this` inside a `deftype` for interface and protocol methods (`Compiler.java:984-992`) | field → property; method → "Invalid assignment target" | property > field; on a method, a missing member, or an untyped `.-foo` it compiles to nothing. Inside a `deftype`, a target naming one of the type's own fields is written on `this`, whichever object the form names |
 | `set!`, type unknown | field only | field → property | `CallSiteSetMember`: property > field |
 
 Other differences:
@@ -41,6 +41,7 @@ Results below are from running each form; "known" and "unknown" are MAGIC with a
 | `(defrecord R [count meta])`, `(.meta r)` | nil (the `meta()` method) | 20 | 20 | nil |
 | same record, `(.-meta r)` | 20 | 20 | 20 | **nil** |
 | same record, `(.count r)` | 2 (method) | 10 | 10 | 10 |
+| `(defrecord R2 [x])`, `(.count r)` | 1 | 1 | 1 | **`ArgumentException`** |
 | `(defrecord K [Count Keys])`, `(.-Count ^K k)` | 1 | 1 | **2** (`ICollection.Count`) | 1 |
 | same record, `(= (->K 1 2) (->K 1 2))` | true | true | **false** | |
 | Unity shape: base property that throws, subclass field of the same name, `.rigidbody` | n/a | field | throws | throws |
@@ -51,6 +52,8 @@ Results below are from running each form; "known" and "unknown" are MAGIC with a
 | `(. x (f))` where `f` is only a field | error | error | field value | field value |
 | `(set! (.M x) v)` where `M` is a method | compile error | compile error | silent no-op (`InvalidProgramException` if the value is used) | runtime error |
 | `(set! (.-f x) v)` | sets the field | sets the field | sets the field | **silent no-op** |
+| `(set! (. this pa) v)` in a `deftype` with mutable field `pa` and protocol method `pa` | compile error | sets the field | sets the field | |
+| `(set! (. ^S6 o b) v)` in a method of `S6`, `o` another `S6` | sets `o.b` | sets `o.b` | **sets `this.b`** (`(.-b o)` too) | |
 | `(.S x)` where `S` is a static method | error | error | `InvalidProgramException` | `IndexOutOfRangeException` |
 | explicitly implemented interface member, through the class type | n/a | error | works | error |
 | `(.a_b u)` for a `deftype` field named `a-b` | works | works | error | error |
@@ -100,9 +103,10 @@ Two latent hazards:
 1. The known-type and unknown-type orders differ.
 2. `.-foo` is ignored at runtime: an untyped `.-foo` compiles to the same call site as `.foo` (`core.clj:872`).
 3. `(. x (foo))` falls back to the call site that also reads fields and properties (`core.clj:768`).
-4. `set!-compiler` (`core.clj:1280`) emits nothing for a method target, a static-method target, an untyped `.-foo` target, or a member the analyzer couldn't find. In the last case the analyzer's "Could not find instance method, field, or property" error is lost: `typed-pass*` (`typed_passes.clj:343`) stores it in the AST node, and only compiling that node raises it.
+4. `set!-compiler` (`core.clj:1316`) emits nothing for a method target, a static-method target, an untyped `.-foo` target, or a member the analyzer couldn't find. In the last case the analyzer's "Could not find instance method, field, or property" error is lost: `typed-pass*` (`typed_passes.clj:343`) stores it in the AST node, and only compiling that node raises it.
 5. Static members reached through an instance produce invalid IL or an `IndexOutOfRangeException`.
-6. Explicitly implemented interface members resolve when the type is known but not at runtime.
+6. Explicitly implemented interface members resolve when the type is known but not at runtime. Record `count`, `cons` and `assoc` are explicit implementations, so untyped `.count` throws on every record.
+7. (Fixed, step 11 of the plan.) Inside a `deftype`, `set!` on one of the type's own fields writes `this` even when the form names another instance: `deftype-set!-compiler` (`core.clj:2248`) emits `ldarg-0` and never compiles the target.
 
 ## 7. Options
 
@@ -110,7 +114,7 @@ Two latent hazards:
 |---|---|---|---|
 | **A.** Keep the current orders, fix §6 only | as today | neither | Silent no-ops become errors. The known/unknown split, the Unity clash and the record-equality bug remain. |
 | **B.** ClojureCLR's order | field > property > method / field > property | ClojureCLR | Fixes the Unity clash and record equality, and restores the runtime's 2022 order. Unknown-type `(. t a)` and `(.meta r)` start returning the field, which differs from the JVM server. |
-| **C.** JVM's rule for fields vs methods, ClojureCLR's for properties | method > field > property / field > property; `set!` rejects a name that has a method, like JVM | JVM (all forms; records only partly) | Fixes Unity and record equality too. Known-type `(. t a)` and `(.meta r)` switch to the method, which differs from ClojureCLR. Matching JVM's record `(.count r)` would also need records to make `count`, `seq` and similar methods public (MAGIC implements them as private interface methods). |
+| **C.** JVM's rule for fields vs methods, ClojureCLR's for properties | method > field > property / field > property; `set!` rejects a name that has a method, like JVM | JVM | Fixes Unity and record equality too. Known-type `(. t a)` and `(.meta r)` switch to the method, which differs from ClojureCLR. Matching JVM's record `(.count r)` needs the runtime to search interfaces: record `count`, `cons` and `assoc` are private explicit implementations, while `seq`, `meta`, `empty` and `equiv` are public. |
 | **D.** The most-derived declaring type wins (C#'s hiding rule), with a tie-break inside one type | depends on the inheritance chain | neither | Handles inherited clashes the way C# does, but there's no reference implementation to test against, and it's the hardest to explain. |
 
 **Cost (about the same for B, C and D):**
@@ -119,13 +123,13 @@ Two latent hazards:
 - Runtime changes reach already-compiled DLLs as soon as Unity's `Magic.Runtime.dll` is updated. Compile-time changes reach consumers only on their next `nos build`, so the two can be out of step for a while.
 - A single resolver in `Magic.Runtime`, called from both paths, would keep them in step by construction. It has to work on Mono's partly built types, where `GetProperty(name)` isn't supported, so it should list all fields, properties and methods and filter them itself.
 - Existing tests are compatible with all options, including `.-Count` on `^IDictionary`.
-- Before choosing, one cheap check: log every compile-time site where more than one member kind matches, during a bootstrap and an `integrated` build. That gives the exact blast radius. I haven't done this, since the brief ruled out code changes.
+- Blast radius at compile time: step 0 of [the plan](zero-argument-member-access-plan.md) logged every site where more than one member kind matches, over the bootstrap, the stdlib, nostrand and an `integrated` build. Each is a class member plus the same-kind interface member it implements, and none changes under C.
 
 **Recommendation: C, with B as the fallback** if keeping the ClojureCLR Editor identical to devices matters more than matching the server:
 - The permanent pairing for shared code is the JVM server and MAGIC on devices; ClojureCLR is the non-default Editor option.
 - JVM's fields-versus-methods rule is deliberate and has a test (CLJ-1363). ClojureCLR's field-first order has no recorded rationale, and its `-` isn't enforced at runtime.
 - B and C cost the same and both fix the two .NET-specific hazards found (the Unity field clash and record equality).
 
-My test types and probe scripts are in `/private/tmp/claude-501/s/449285264136/scratchpad/za` (C# and .NET runs) and `/private/tmp/claude-501/s/449285264136/scratchpad/zj` (JVM runs). The `integrated` survey is in `/private/tmp/claude-501/s/449285264136/scratchpad/integrated-dot.txt` and `/private/tmp/claude-501/s/449285264136/scratchpad/integrated-types.txt`. That folder is temporary. I made no code changes, and your uncommitted test edits are untouched.
+My test types and probe scripts are in `/private/tmp/claude-501/s/449285264136/scratchpad/za` (C# and .NET runs) and `/private/tmp/claude-501/s/449285264136/scratchpad/zj` (JVM runs); the `deftype` `set!` and record `.count` rows come from `/private/tmp/claude-501/s/449285264136/scratchpad/za/probe9.clj`, `/private/tmp/claude-501/s/449285264136/scratchpad/za/probe10.clj`, `/private/tmp/claude-501/s/449285264136/scratchpad/zj/probe_jvm4.clj` and `/private/tmp/claude-501/s/449285264136/scratchpad/zj/probe_jvm5.clj`. The `integrated` survey is in `/private/tmp/claude-501/s/449285264136/scratchpad/integrated-dot.txt` and `/private/tmp/claude-501/s/449285264136/scratchpad/integrated-types.txt`. That folder is temporary. I made no code changes.
 
 I can publish this as a shareable page if you want to pass it along.
