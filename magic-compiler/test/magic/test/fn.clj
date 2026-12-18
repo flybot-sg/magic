@@ -1,15 +1,14 @@
 (ns magic.test.fn
-  (:require [clojure.test :refer [deftest]]
+  (:require [clojure.test :refer [deftest is are]]
             [magic.api :as magic]
-            [magic.flags :as flags])
-  (:use magic.test.common))
+            [magic.flags :as flags]))
 
 (deftest invocation
-  (cljclr=magic
-   (let [f (fn [x] x)]
-     (f :hello))
-   (let [f (fn [x] (+ x 10))]
-     (f 8))))
+  (are [expected expr] (= expected expr)
+    :hello (let [f (fn [x] x)]
+             (f :hello))
+    18 (let [f (fn [x] (+ x 10))]
+         (f 8))))
 
 ;; clojureclr does not support most of these hints
 ;; so we cant compare outputs
@@ -36,21 +35,20 @@
            (f 8)))))))
 
 (deftest closures
-  (cljclr=magic
-   (let [x 90
-         f (fn [y] (+ x y))]
-     (f 88))
-   (let [x 90
-         f (fn [y] (let [z 71]
-                     (+ x y z)))]
-     (f 88))))
+  (are [expected expr] (= expected expr)
+    178 (let [x 90
+              f (fn [y] (+ x y))]
+          (f 88))
+    249 (let [x 90
+              f (fn [y] (let [z 71]
+                          (+ x y z)))]
+          (f 88))))
 
 (deftest higher-order
-  (cljclr=magic
-   (let [x 90
-         f (fn [y] (fn [z] (+ x y z)))
-         g (f 11)]
-     (g 63))))
+  (is (= 164 (let [x 90
+                   f (fn [y] (fn [z] (+ x y z)))
+                   g (f 11)]
+               (g 63)))))
 
 ;; Regression: defmacro with a prepost map used to crash at def-eval
 ;; with InvalidCastException via the implicit [&form &env ...] arglist.

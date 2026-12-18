@@ -1,6 +1,5 @@
 (ns magic.test.logic
-  (:require [clojure.test :refer [deftest]])
-  (:use magic.test.common))
+  (:require [clojure.test :refer [deftest are]]))
 
 (deftest test-if
   ; true/false/nil

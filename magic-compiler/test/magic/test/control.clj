@@ -1,6 +1,5 @@
 (ns magic.test.control
-  (:require [clojure.test :refer [deftest testing]])
-  (:use magic.test.common))
+  (:require [clojure.test :refer [deftest is are testing]]))
 
 (deftest test-do
   (are [x y] (= x y)
@@ -80,24 +79,24 @@
     1 (if-not true (throw (Exception.)) 1)))
 
 (deftest test-if-both-branches-throw
-  (cljclr=magic
-   (try ((fn [c] (if (= c -1)
-                   (throw (Exception. "a"))
-                   (throw (Exception. "b")))) -1)
-        (catch Exception e (ex-message e)))
-   (try ((fn [c] (if (= c -1)
-                   (throw (Exception. "a"))
-                   (throw (Exception. "b")))) 0)
-        (catch Exception e (ex-message e)))))
+  (are [expected expr] (= expected expr)
+    "a" (try ((fn [c] (if (= c -1)
+                        (throw (Exception. "a"))
+                        (throw (Exception. "b")))) -1)
+             (catch Exception e (ex-message e)))
+    "b" (try ((fn [c] (if (= c -1)
+                        (throw (Exception. "a"))
+                        (throw (Exception. "b")))) 0)
+             (catch Exception e (ex-message e)))))
 
 (deftest test-cond-branches-throw
-  (cljclr=magic
-   (try ((fn [x] (cond (= x 1) (throw (Exception. "one"))
-                       (= x 2) (throw (Exception. "two"))
-                       :else   (throw (Exception. "other")))) 9)
-        (catch Exception e (ex-message e)))
-   ((fn [x] (cond (= x 1) :one
-                  :else   (throw (Exception. "other")))) 1)))
+  (are [expected expr] (= expected expr)
+    "other" (try ((fn [x] (cond (= x 1) (throw (Exception. "one"))
+                                (= x 2) (throw (Exception. "two"))
+                                :else   (throw (Exception. "other")))) 9)
+                 (catch Exception e (ex-message e)))
+    :one ((fn [x] (cond (= x 1) :one
+                        :else   (throw (Exception. "other")))) 1)))
 
 (deftest test-when-let
   (are [x y] (= x y)
@@ -397,16 +396,16 @@
       :no-match nil)))
 
 (deftest test-ex-message
-  (cljclr=magic
-   (ex-message (ex-info "boom" {}))
-   (ex-message (Exception. "boom"))
-   (ex-message nil)
-   (ex-message "not an exception")
-   (ex-message (ex-cause (ex-info "boom" {} (Exception. "root"))))))
+  (are [expected expr] (= expected expr)
+    "boom" (ex-message (ex-info "boom" {}))
+    "boom" (ex-message (Exception. "boom"))
+    nil (ex-message nil)
+    nil (ex-message "not an exception")
+    "root" (ex-message (ex-cause (ex-info "boom" {} (Exception. "root"))))))
 
 (deftest test-ex-cause
-  (cljclr=magic
-   (nil? (ex-cause (ex-info "boom" {})))
-   (nil? (ex-cause nil))
-   (instance? Exception (ex-cause (ex-info "boom" {} (Exception. "root"))))
-   (ex-message (ex-cause (ex-info "boom" {} (Exception. "root"))))))
+  (are [expected expr] (= expected expr)
+    nil (ex-cause (ex-info "boom" {}))
+    nil (ex-cause nil))
+  (let [root (Exception. "root")]
+    (is (identical? root (ex-cause (ex-info "boom" {} root))))))
