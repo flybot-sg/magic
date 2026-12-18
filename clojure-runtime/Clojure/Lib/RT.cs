@@ -1550,7 +1550,7 @@ namespace clojure.lang
             if (x is char)
                 return (char)x;
 
-            long n = Util.ConvertToLong(x);
+            long n = longCast(x);  // Upstream: Util.ConvertToLong
             if (n < Char.MinValue || n > char.MaxValue)
                 throw new ArgumentException("Value out of range for char: " + x);
 
@@ -1667,7 +1667,7 @@ namespace clojure.lang
             if (x is byte)
                 return (byte)x;
 
-            long n = Util.ConvertToLong(x);
+            long n = longCast(x);  // Upstream: Util.ConvertToLong
             if (n < Byte.MinValue || n > Byte.MaxValue)
                 throw new ArgumentException("Value out of range for byte: " + x);
 
@@ -1680,7 +1680,7 @@ namespace clojure.lang
             if (x is sbyte)
                 return (sbyte)x;
 
-            long n = Util.ConvertToLong(x);
+            long n = longCast(x);  // Upstream: Util.ConvertToLong
             if (n < SByte.MinValue || n > SByte.MaxValue)
                 throw new ArgumentException("Value out of range for byte: " + x);
 
@@ -1693,7 +1693,7 @@ namespace clojure.lang
         {
             if (x is short)
                 return (short)x;
-            long n = Util.ConvertToLong(x);
+            long n = longCast(x);  // Upstream: Util.ConvertToLong
             if (n < short.MinValue || n > short.MaxValue)
                 throw new ArgumentException("Value out of range for short: " + x);
 
@@ -1705,7 +1705,7 @@ namespace clojure.lang
         {
             if (x is ushort)
                 return (ushort)x;
-            long n = Util.ConvertToLong(x);
+            long n = longCast(x);  // Upstream: Util.ConvertToLong
             if (n < ushort.MinValue || n > ushort.MaxValue)
                 throw new ArgumentException("Value out of range for ushort: " + x);
 
@@ -1717,7 +1717,7 @@ namespace clojure.lang
         {
             if (x is uint)
                 return (uint)x;
-            long n = Util.ConvertToLong(x);
+            long n = longCast(x);  // Upstream: Util.ConvertToLong
             if (n < uint.MinValue || n > uint.MaxValue)
                 throw new ArgumentException("Value out of range for uint: " + x);
 
@@ -1727,7 +1727,39 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static ulong ulongCast(object x)
         {
-            return Convert.ToUInt64(x);
+            // Upstream: Convert.ToUInt64(x), which rounds and throws OverflowException
+            if (x is ulong u)
+                return u;
+            if (x is double || x is float)
+                return ulongCast(Math.Truncate(Util.ConvertToDouble(x)));  // so -0.5 gives 0, as longCast does
+            if (x is decimal d)
+            {
+                d = decimal.Truncate(d);
+                if (d < UInt64.MinValue || d > UInt64.MaxValue)
+                    throw new ArgumentException("Value out of range for ulong: " + x);
+                return (ulong)d;
+            }
+            BigInt bi = x as BigInt;
+            if (bi != null)
+                return bi.Bipart == null ? ulongCast(bi.Lpart) : ulongCast(bi.Bipart, x);
+            BigInteger big = x as BigInteger;
+            if (big != null)
+                return ulongCast(big, x);
+            Ratio r = x as Ratio;
+            if (r != null)
+                return ulongCast(r.BigIntegerValue(), x);
+            BigDecimal bd = x as BigDecimal;
+            if (bd != null)
+                return ulongCast(bd.ToBigInteger(), x);
+            return ulongCast(longCast(x));
+        }
+
+        static ulong ulongCast(BigInteger big, object x)
+        {
+            ulong n;
+            if (big.AsUInt64(out n))
+                return n;
+            throw new ArgumentException("Value out of range for ulong: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -1819,21 +1851,19 @@ namespace clojure.lang
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static byte byteCast(float x)
+        public static byte byteCast(float x)  // Upstream has none; the JVM's has this check
         {
-            if (x < Byte.MinValue || x > Byte.MaxValue)
-                throw new ArgumentException("Value out of range for byte: " + x);
-
-            return (byte)x;
+            if (x >= Byte.MinValue && x <= Byte.MaxValue)
+                return (byte)x;
+            throw new ArgumentException("Value out of range for byte: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static byte byteCast(double x)
+        public static byte byteCast(double x)  // Upstream has none; the JVM's has this check
         {
-            if (x < Byte.MinValue || x > Byte.MaxValue)
-                throw new ArgumentException("Value out of range for byte: " + x);
-
-            return (byte)x;
+            if (x >= Byte.MinValue && x <= Byte.MaxValue)
+                return (byte)x;
+            throw new ArgumentException("Value out of range for byte: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -1915,21 +1945,19 @@ namespace clojure.lang
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static sbyte sbyteCast(float x)
+        public static sbyte sbyteCast(float x)  // Upstream has none
         {
-            if (x < SByte.MinValue || x > SByte.MaxValue)
-                throw new ArgumentException("Value out of range for sbyte: " + x);
-
-            return (sbyte)x;
+            if (x >= SByte.MinValue && x <= SByte.MaxValue)
+                return (sbyte)x;
+            throw new ArgumentException("Value out of range for sbyte: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static sbyte sbyteCast(double x)
+        public static sbyte sbyteCast(double x)  // Upstream has none
         {
-            if (x < SByte.MinValue || x > SByte.MaxValue)
-                throw new ArgumentException("Value out of range for sbyte: " + x);
-
-            return (sbyte)x;
+            if (x >= SByte.MinValue && x <= SByte.MaxValue)
+                return (sbyte)x;
+            throw new ArgumentException("Value out of range for sbyte: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -2005,21 +2033,19 @@ namespace clojure.lang
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static short shortCast(float x)
+        public static short shortCast(float x)  // Upstream has none; the JVM's has this check
         {
-            if (x < Int16.MinValue || x > Int16.MaxValue)
-                throw new ArgumentException("Value out of range for short: " + x);
-
-            return (short)x;
+            if (x >= Int16.MinValue && x <= Int16.MaxValue)
+                return (short)x;
+            throw new ArgumentException("Value out of range for short: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static short shortCast(double x)
+        public static short shortCast(double x)  // Upstream has none; the JVM's has this check
         {
-            if (x < Int16.MinValue || x > Int16.MaxValue)
-                throw new ArgumentException("Value out of range for short: " + x);
-
-            return (short)x;
+            if (x >= Int16.MinValue && x <= Int16.MaxValue)
+                return (short)x;
+            throw new ArgumentException("Value out of range for short: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -2095,21 +2121,19 @@ namespace clojure.lang
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static ushort ushortCast(float x)
+        public static ushort ushortCast(float x)  // Upstream has none
         {
-            if (x < UInt16.MinValue || x > UInt16.MaxValue)
-                throw new ArgumentException("Value out of range for ushort: " + x);
-
-            return (ushort)x;
+            if (x >= UInt16.MinValue && x <= UInt16.MaxValue)
+                return (ushort)x;
+            throw new ArgumentException("Value out of range for ushort: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static ushort ushortCast(double x)
+        public static ushort ushortCast(double x)  // Upstream has none
         {
-            if (x < UInt16.MinValue || x > UInt16.MaxValue)
-                throw new ArgumentException("Value out of range for ushort: " + x);
-
-            return (ushort)x;
+            if (x >= UInt16.MinValue && x <= UInt16.MaxValue)
+                return (ushort)x;
+            throw new ArgumentException("Value out of range for ushort: " + x);
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -2182,21 +2206,21 @@ namespace clojure.lang
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static uint uintCast(float x)
+        public static uint uintCast(float x)  // Upstream has none
         {
             if (x < UInt32.MinValue || x > UInt32.MaxValue)
                 throw new ArgumentException("Value out of range for uint: " + x);
 
-            return (uint)x;
+            return float.IsNaN(x) ? 0 : (uint)x;
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static uint uintCast(double x)
+        public static uint uintCast(double x)  // Upstream has none
         {
             if (x < UInt32.MinValue || x > UInt32.MaxValue)
                 throw new ArgumentException("Value out of range for uint: " + x);
 
-            return (uint)x;
+            return Double.IsNaN(x) ? 0 : (uint)x;
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -2266,21 +2290,21 @@ namespace clojure.lang
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static ulong ulongCast(float x)
+        public static ulong ulongCast(float x)  // Upstream has none
         {
             if (x < UInt64.MinValue || x > UInt64.MaxValue)
                 throw new ArgumentException("Value out of range for ulong: " + x);
 
-            return (ulong)x;
+            return float.IsNaN(x) ? 0 : (ulong)x;
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static ulong ulongCast(double x)
+        public static ulong ulongCast(double x)  // Upstream has none
         {
             if (x < UInt64.MinValue || x > UInt64.MaxValue)
                 throw new ArgumentException("Value out of range for ulong: " + x);
 
-            return (ulong)x;
+            return Double.IsNaN(x) ? 0 : (ulong)x;
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -2347,12 +2371,11 @@ namespace clojure.lang
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
-        public static char charCast(float x)
+        public static char charCast(float x)  // Upstream has none; the JVM's has this check
         {
-            if (x < Char.MinValue || x > Char.MaxValue)
-                throw new ArgumentException("Value out of range for char: " + x);
-
-            return (char)x;
+            if (x >= Char.MinValue && x <= Char.MaxValue)
+                return (char)x;
+            throw new ArgumentException("Value out of range for char: " + x);
         }
 
         #endregion
@@ -2418,7 +2441,7 @@ namespace clojure.lang
             if (x < int.MinValue || x > int.MaxValue)
                 throw new ArgumentException("Value out of range for int: " + x);
 
-            return (int)x;
+            return float.IsNaN(x) ? 0 : (int)x;  // Upstream: (int)x
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -2447,7 +2470,7 @@ namespace clojure.lang
             if (x < int.MinValue || x > int.MaxValue)
                 throw new ArgumentException("Value out of range for int: " + x);
 
-            return (int)x;
+            return Double.IsNaN(x) ? 0 : (int)x;  // Upstream: (int)x
         }
 
         #endregion
@@ -2501,6 +2524,14 @@ namespace clojure.lang
             if (x is Char)
                 return longCast((char)x);
 
+            if (x is decimal d)  // Upstream: through a double, which rounds
+            {
+                d = decimal.Truncate(d);
+                if (d < long.MinValue || d > long.MaxValue)
+                    throw new ArgumentException("Value out of range for long: " + x);
+                return (long)d;
+            }
+
             return longCast(Util.ConvertToDouble(x));
         }
 
@@ -2527,7 +2558,7 @@ namespace clojure.lang
             if ( x < long.MinValue || x > long.MaxValue )
                 throw new ArgumentException("Value out of range for long: " + x);
             
-            return (long)x;
+            return float.IsNaN(x) ? 0 : (long)x;  // Upstream: (long)x
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
@@ -2551,7 +2582,7 @@ namespace clojure.lang
             if (x < long.MinValue || x > long.MaxValue)
                 throw new ArgumentException("Value out of range for long: " + x);
 
-            return (long)x;
+            return Double.IsNaN(x) ? 0 : (long)x;  // Upstream: (long)x
         }
 
         #endregion
