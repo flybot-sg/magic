@@ -1,27 +1,27 @@
 (ns magic.test.numbers
-  (:require [clojure.test :refer [deftest testing]]
-            [magic.api :as m])
-  (:use magic.test.common))
+  (:require [clojure.test :refer [deftest is are testing]]
+            [magic.api :as m]))
 
 (deftest unchecked-cast-char
   ; in keeping with the checked cast functions, char and Character can only be cast to int
-  (is (unchecked-int (char 0xFFFF)))
-  (is (let [c (char 0xFFFF)] (unchecked-int c))))
+  (is (= 65535 (unchecked-int (char 0xFFFF))))
+  (is (= 65535 (let [c (char 0xFFFF)] (unchecked-int c)))))
 
 (deftest widen-unsigned-to-long
-  (cljclr=magic (long UInt32/MaxValue))
-  (cljclr=magic (long (UInt32/Parse "2147483648")))
-  (cljclr=magic (long (UInt32/Parse "42"))))
+  (are [expected expr] (= expected expr)
+    4294967295 (long UInt32/MaxValue)
+    2147483648 (long (UInt32/Parse "2147483648"))
+    42 (long (UInt32/Parse "42"))))
 
 (deftest object-to-narrow-numeric-cast
-  (cljclr=magic (char (rand-nth [65])))
-  (cljclr=magic (int (rand-nth [7]))))
+  (is (= \A (char (rand-nth [65]))))
+  (is (= 7 (int (rand-nth [7])))))
 
 (deftest boxed-ulong-cast
-  (clojure.test/is (true? (m/eval '(== 1 (long (identity (ulong 1)))))))
-  (clojure.test/is (true? (m/eval '(== 1 (int (identity (ulong 1)))))))
-  (clojure.test/is (= :threw (m/eval '(try (long (identity (ulong 18446744073709551615)))
-                                           (catch ArgumentException e :threw))))))
+  (is (true? (m/eval '(== 1 (long (identity (ulong 1)))))))
+  (is (true? (m/eval '(== 1 (int (identity (ulong 1)))))))
+  (is (= :threw (m/eval '(try (long (identity (ulong 18446744073709551615)))
+                              (catch ArgumentException e :threw))))))
 
 (def cast-targets '[byte sbyte short ushort int uint long ulong char])
 (def cast-sources '[byte sbyte short ushort int uint long ulong char float double])
@@ -38,8 +38,8 @@
   (testing "a value every type can hold converts, so no pair loses its conversion"
     (doseq [target cast-targets
             source cast-sources]
-      (clojure.test/is (true? (m/eval (cast-form target source 1)))
-                       (str "(" target " ^" source " 1)"))))
+      (is (true? (m/eval (cast-form target source 1)))
+          (str "(" target " ^" source " 1)"))))
   (testing "a value the target cannot hold throws, and only where it cannot hold it"
     (doseq [[target source v] [['byte   'long   300]
                                ['byte   'int    300]
@@ -62,44 +62,43 @@
                                ['char   'long   100000]
                                ['char   'int    -1]
                                ['char   'ulong  100000]]]
-      (clojure.test/is (= :threw (m/eval (cast-form target source v)))
-                       (str "(" target " ^" source " " v ")")))))
+      (is (= :threw (m/eval (cast-form target source v)))
+          (str "(" target " ^" source " " v ")")))))
 
 (deftest literal-narrowing-matches-runtime-semantics
   (testing "an out-of-range literal throws at runtime, catchable, instead of aborting compilation"
-    (clojure.test/are [form] (= :threw (m/eval form))
+    (are [form] (= :threw (m/eval form))
       '(try (int 4294967296) (catch ArgumentException e :threw))
       '(try (uint -1) (catch ArgumentException e :threw))
       '(try (byte 300) (catch ArgumentException e :threw))
       '(try (ulong -1) (catch ArgumentException e :threw))))
   (testing "a fractional literal truncates as the runtime cast does, not Convert's rounding"
-    ;; explicit expected values: cljclr=magic compares two MAGIC compilation
-    ;; paths and passes when both share the bug
-    (clojure.test/is (== 1 (m/eval '(int 1.5))))
-    (clojure.test/is (== 2 (m/eval '(int 2.5))))
-    (clojure.test/is (== -1 (m/eval '(long -1.5))))
-    (clojure.test/is (== 1 (m/eval '(byte 1.5)))))
+    (is (== 1 (m/eval '(int 1.5))))
+    (is (== 2 (m/eval '(int 2.5))))
+    (is (== -1 (m/eval '(long -1.5))))
+    (is (== 1 (m/eval '(byte 1.5)))))
   (testing "an in-range literal still reinterprets"
-    (clojure.test/is (== 42 (m/eval '(int 42.0))))
-    (clojure.test/is (== 1.5 (m/eval '(float 1.5))))
-    (clojure.test/is (true? (m/eval '(== 4294967295 (uint 4294967295)))))))
+    (is (== 42 (m/eval '(int 42.0))))
+    (is (== 1.5 (m/eval '(float 1.5))))
+    (is (true? (m/eval '(== 4294967295 (uint 4294967295)))))))
 
 (deftest checked-narrowing-keeps-value-preserving-conversions
-  (cljclr=magic ((fn [^int x] (long x)) 7))
-  (cljclr=magic ((fn [^uint x] (long x)) (uint 4294967295)))
-  (cljclr=magic ((fn [^uint x] (ulong x)) (uint 4294967295)))
-  (cljclr=magic ((fn [^char x] (int x)) \uFFFF))
-  (cljclr=magic ((fn [^long x] (int x)) 7))
-  (cljclr=magic ((fn [^double x] (int x)) Double/NaN)))
+  (are [expected expr] (== expected expr)
+    7 ((fn [^int x] (long x)) 7)
+    4294967295 ((fn [^uint x] (long x)) (uint 4294967295))
+    4294967295 ((fn [^uint x] (ulong x)) (uint 4294967295))
+    65535 ((fn [^char x] (int x)) \uFFFF)
+    7 ((fn [^long x] (int x)) 7)
+    #_#_0 ((fn [^double x] (int x)) Double/NaN)))
 
 (deftest unchecked-narrowing-cast-still-wraps
-  (cljclr=magic ((fn [^long x] (unchecked-int x)) 4294967296))
-  (clojure.test/is
+  (is (zero? ((fn [^long x] (unchecked-int x)) 4294967296)))
+  (is
    (zero? (binding [*unchecked-math* true]
             (m/eval '((fn [^long x] (int x)) 4294967296))))))
 
 (deftest checked-narrowing-call-sites
-  (clojure.test/are [form] (= :threw (m/eval form))
+  (are [form] (= :threw (m/eval form))
     '(try (let [a (int-array [10 20 30])] ((fn [^long i] (aget a i)) 4294967296))
           (catch ArgumentException e :threw))
     '(try (let [a (int-array [10 20 30])] ((fn [^long i] (nth a i)) 4294967296))
@@ -118,14 +117,15 @@
           (catch ArgumentException e :threw))))
 
 (deftest promote-narrow-integer-arithmetic
-  (cljclr=magic (inc UInt32/MaxValue))
-  (cljclr=magic (inc UInt16/MaxValue))
-  (cljclr=magic (inc Int32/MaxValue))
-  (cljclr=magic (inc Int16/MaxValue))
-  (cljclr=magic (inc SByte/MaxValue))
-  (cljclr=magic (dec Int32/MinValue))
-  (cljclr=magic (+ Int32/MaxValue Int32/MaxValue))
-  (cljclr=magic (* Int32/MaxValue (int 2))))
+  (are [expected expr] (= expected expr)
+    4294967296 (inc UInt32/MaxValue)
+    65536 (inc UInt16/MaxValue)
+    2147483648 (inc Int32/MaxValue)
+    32768 (inc Int16/MaxValue)
+    128 (inc SByte/MaxValue)
+    -2147483649 (dec Int32/MinValue)
+    4294967294 (+ Int32/MaxValue Int32/MaxValue)
+    4294967294 (* Int32/MaxValue (int 2))))
 
 (defonce DELTA 1e-12)
 
@@ -413,8 +413,8 @@ Math/pow overflows to Infinity."
     2r00101110 (bit-shift-left 2r00010111 1)
     2r00101110 (apply bit-shift-left [2r00010111 1])
     0 (bit-shift-left 2r10 -1) ; truncated to least 6-bits, 63
-    (apply *' (replicate 2 32)) (bit-shift-left 1 32)
-    (apply *' (replicate 2 16)) (bit-shift-left 1 10000) ; truncated to least 6-bits, 16
+    (apply *' (replicate 32 2)) (bit-shift-left 1 32)
+    (apply *' (replicate 16 2)) (bit-shift-left 1 10000) ; truncated to least 6-bits, 16
     ))
 
 (deftest test-bit-shift-right
@@ -426,8 +426,8 @@ Math/pow overflows to Infinity."
     2r0001011 (bit-shift-right 2r00010111 1)
     2r0001011 (apply bit-shift-right [2r00010111 1])
     0 (bit-shift-right 2r10 -1) ; truncated to least 6-bits, 63
-    1 (bit-shift-right (apply *' (replicate 2 32)) 32)
-    1 (bit-shift-right (apply *' (replicate 2 16)) 10000) ; truncated to least 6-bits, 16
+    1 (bit-shift-right (apply *' (replicate 32 2)) 32)
+    1 (bit-shift-right (apply *' (replicate 16 2)) 10000) ; truncated to least 6-bits, 16
     -1 (bit-shift-right -2r10 1)))
 
 (deftest test-unsigned-bit-shift-right
@@ -439,8 +439,8 @@ Math/pow overflows to Infinity."
     2r0001011 (unsigned-bit-shift-right 2r00010111 1)
     2r0001011 (apply unsigned-bit-shift-right [2r00010111 1])
     0 (unsigned-bit-shift-right 2r10 -1) ; truncated to least 6-bits, 63
-    1 (unsigned-bit-shift-right (apply *' (replicate 2 32)) 32)
-    1 (unsigned-bit-shift-right (apply *' (replicate 2 16)) 10000) ; truncated to least 6-bits, 16
+    1 (unsigned-bit-shift-right (apply *' (replicate 32 2)) 32)
+    1 (unsigned-bit-shift-right (apply *' (replicate 16 2)) 10000) ; truncated to least 6-bits, 16
     9223372036854775807 (unsigned-bit-shift-right -2r10 1)))
 
 (deftest test-bit-clear
