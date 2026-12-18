@@ -32,6 +32,11 @@
     (is (nil? (.KeyContainerName xx)))
     (is (= -1 (.KeyNumber xx)))))
 
+(deftest instance-field-set
+  (let [xx (System.Security.Cryptography.CspParameters.)]
+    (set! (.KeyContainerName xx) "Hello!")
+    (is (= "Hello!" (.KeyContainerName xx)))))
+
 (deftest constructor
   (are [expected expr] (= expected (str expr))
     "1.2.3" (Version. 1 2 3)
