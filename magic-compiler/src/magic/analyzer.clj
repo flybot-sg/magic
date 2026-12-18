@@ -183,7 +183,7 @@
                    (assoc :name (first %)
                           :op :reify-method))
               methods)
-    :meta (ana/analyze-form (meta form) env*)
+    :meta (ana/analyze-form (not-empty (dissoc (meta form) :line :column :file :source-span)) env*)
     :children [:methods :meta]
     :form form
     :env env}))
