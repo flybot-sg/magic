@@ -1,21 +1,21 @@
 (ns magic.test.stdlib
-  (:require [clojure.test :refer [deftest testing]]
+  (:require [clojure.test :refer [deftest are testing]]
             [clojure.main :as main]
             [clojure.repl :as repl]
             [clojure.core.server :as server]
-            [clojure.string :as str])
-  (:use magic.test.common)
+            [clojure.string :as str]
+            [magic.test.common :refer [nos temp-dir]])
   (:import [clojure.lang Compiler+CompilerException]))
 
 ;;; symbol (1.10): arity-1 works on strings, keywords, and vars
 
 (deftest test-symbol
-  (cljclr=magic
-   (symbol 'already-a-symbol)
-   (symbol "plain-string")
-   (symbol :kw)
-   (symbol :ns/kw)
-   (symbol #'clojure.core/map)))
+  (are [expected expr] (= expected expr)
+    'already-a-symbol (symbol 'already-a-symbol)
+    'plain-string (symbol "plain-string")
+    'kw (symbol :kw)
+    'ns/kw (symbol :ns/kw)
+    'clojure.core/map (symbol #'clojure.core/map)))
 
 (deftest test-symbol-no-conversion
   (clojure.test/is (thrown? ArgumentException (magic.api/eval '(symbol 1)))))
@@ -88,7 +88,7 @@
 
 ;;; Throwable->map (1.10 shape): conditional :message/:cause, :phase key,
 ;;; declaring-type class symbol. Stack traces differ from ClojureCLR, so we
-;;; assert explicit values on the stable keys instead of cljclr=magic.
+;;; assert explicit values on the stable keys.
 
 (deftest test-throwable->map-shape
   ;; phase-present chain: one assertion over all the stable keys at once

@@ -1,6 +1,5 @@
 (ns magic.test.string
-  (:require [clojure.test :refer [deftest]])
-  (:use magic.test.common))
+  (:require [clojure.test :refer [deftest is are]]))
 
 (deftest t-split
   (is (= ["a" "b"] (clojure.string/split "a-b" #"-")))

@@ -1,21 +1,21 @@
 (ns magic.test.numbers
-  (:require [clojure.test :refer [deftest testing]]
-            [magic.api :as m])
-  (:use magic.test.common))
+  (:require [clojure.test :refer [deftest is are testing]]
+            [magic.api :as m]))
 
 (deftest unchecked-cast-char
   ; in keeping with the checked cast functions, char and Character can only be cast to int
-  (is (unchecked-int (char 0xFFFF)))
-  (is (let [c (char 0xFFFF)] (unchecked-int c))))
+  (is (= 65535 (unchecked-int (char 0xFFFF))))
+  (is (= 65535 (let [c (char 0xFFFF)] (unchecked-int c)))))
 
 (deftest widen-unsigned-to-long
-  (cljclr=magic (long UInt32/MaxValue))
-  (cljclr=magic (long (UInt32/Parse "2147483648")))
-  (cljclr=magic (long (UInt32/Parse "42"))))
+  (are [expected expr] (= expected expr)
+    4294967295 (long UInt32/MaxValue)
+    2147483648 (long (UInt32/Parse "2147483648"))
+    42 (long (UInt32/Parse "42"))))
 
 (deftest object-to-narrow-numeric-cast
-  (cljclr=magic (char (rand-nth [65])))
-  (cljclr=magic (int (rand-nth [7]))))
+  (is (= \A (char (rand-nth [65]))))
+  (is (= 7 (int (rand-nth [7])))))
 
 (deftest boxed-ulong-cast
   (clojure.test/is (true? (m/eval '(== 1 (long (identity (ulong 1)))))))
@@ -73,8 +73,6 @@
       '(try (byte 300) (catch ArgumentException e :threw))
       '(try (ulong -1) (catch ArgumentException e :threw))))
   (testing "a fractional literal truncates as the runtime cast does, not Convert's rounding"
-    ;; explicit expected values: cljclr=magic compares two MAGIC compilation
-    ;; paths and passes when both share the bug
     (clojure.test/is (== 1 (m/eval '(int 1.5))))
     (clojure.test/is (== 2 (m/eval '(int 2.5))))
     (clojure.test/is (== -1 (m/eval '(long -1.5))))
@@ -85,15 +83,16 @@
     (clojure.test/is (true? (m/eval '(== 4294967295 (uint 4294967295)))))))
 
 (deftest checked-narrowing-keeps-value-preserving-conversions
-  (cljclr=magic ((fn [^int x] (long x)) 7))
-  (cljclr=magic ((fn [^uint x] (long x)) (uint 4294967295)))
-  (cljclr=magic ((fn [^uint x] (ulong x)) (uint 4294967295)))
-  (cljclr=magic ((fn [^char x] (int x)) \uFFFF))
-  (cljclr=magic ((fn [^long x] (int x)) 7))
-  (cljclr=magic ((fn [^double x] (int x)) Double/NaN)))
+  (are [expected expr] (== expected expr)
+    7 ((fn [^int x] (long x)) 7)
+    4294967295 ((fn [^uint x] (long x)) (uint 4294967295))
+    4294967295 ((fn [^uint x] (ulong x)) (uint 4294967295))
+    65535 ((fn [^char x] (int x)) \uFFFF)
+    7 ((fn [^long x] (int x)) 7)
+    0 ((fn [^double x] (int x)) Double/NaN)))
 
 (deftest unchecked-narrowing-cast-still-wraps
-  (cljclr=magic ((fn [^long x] (unchecked-int x)) 4294967296))
+  (is (zero? ((fn [^long x] (unchecked-int x)) 4294967296)))
   (clojure.test/is
    (zero? (binding [*unchecked-math* true]
             (m/eval '((fn [^long x] (int x)) 4294967296))))))
@@ -118,14 +117,15 @@
           (catch ArgumentException e :threw))))
 
 (deftest promote-narrow-integer-arithmetic
-  (cljclr=magic (inc UInt32/MaxValue))
-  (cljclr=magic (inc UInt16/MaxValue))
-  (cljclr=magic (inc Int32/MaxValue))
-  (cljclr=magic (inc Int16/MaxValue))
-  (cljclr=magic (inc SByte/MaxValue))
-  (cljclr=magic (dec Int32/MinValue))
-  (cljclr=magic (+ Int32/MaxValue Int32/MaxValue))
-  (cljclr=magic (* Int32/MaxValue (int 2))))
+  (are [expected expr] (= expected expr)
+    4294967296 (inc UInt32/MaxValue)
+    65536 (inc UInt16/MaxValue)
+    2147483648 (inc Int32/MaxValue)
+    32768 (inc Int16/MaxValue)
+    128 (inc SByte/MaxValue)
+    -2147483649 (dec Int32/MinValue)
+    4294967294 (+ Int32/MaxValue Int32/MaxValue)
+    4294967294 (* Int32/MaxValue (int 2))))
 
 (defonce DELTA 1e-12)
 

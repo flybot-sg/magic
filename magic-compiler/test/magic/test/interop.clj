@@ -1,50 +1,46 @@
 (ns magic.test.interop
-  (:require [clojure.test :refer [deftest]]
-            [magic.api :as m])
-  (:use magic.test.common))
+  (:require [clojure.test :refer [deftest is are]]
+            [magic.api :as m]
+            [magic.test.common :refer [compile-error-cause]]))
 
 (deftest static-methods
-  (cljclr=magic
-   (Math/Abs 90)
-   (Math/Abs (Math/Sign 78))))
+  (are [expected expr] (= expected expr)
+    90 (Math/Abs 90)
+    1 (Math/Abs (Math/Sign 78))))
 
 (deftest static-fields
-  (cljclr=magic
-   Math/PI
-   Type/EmptyTypes))
+  (is (= 3.141592653589793 Math/PI))
+  (is (= 0 (.Length Type/EmptyTypes))))
 
 (deftest static-properties
-  (cljclr=magic
-   System.Text.Encoding/ASCII))
+  (is (= "us-ascii" (.WebName System.Text.Encoding/ASCII))))
 
 (deftest zero-arity-instance-member
-  (cljclr=magic
-   (.Length "hello")
-   (.GetType "hello")
-   (.GetType 90)
-   (.GetType 90.0)))
+  (are [expected expr] (= expected expr)
+    5 (.Length "hello")
+    String (.GetType "hello")
+    Int64 (.GetType 90)
+    Double (.GetType 90.0)))
 
 (deftest instance-method
-  (cljclr=magic
-   (.Substring "hello world" 2 4)
-   (.Substring "hello world" (int 2) (int 4))))
+  (are [expected expr] (= expected expr)
+    "llo " (.Substring "hello world" 2 4)
+    "llo " (.Substring "hello world" (int 2) (int 4))))
 
 (deftest instance-fields
   (let [xx (System.Security.Cryptography.CspParameters.)]
-    (.KeyContainerName xx))
-  (let [xx (System.Security.Cryptography.CspParameters.)]
-    (.KeyNumber xx)))
+    (is (nil? (.KeyContainerName xx)))
+    (is (= -1 (.KeyNumber xx)))))
 
 (deftest constructor
-  (cljclr=magic
-   (Version. 1 2 3)
-   (Version. (int 1) (int 2) (int 3))
-   (Version.)
-   (Guid. "ca761232ed4211cebacd00aa0057b223")))
+  (are [expected expr] (= expected (str expr))
+    "1.2.3" (Version. 1 2 3)
+    "1.2.3" (Version. (int 1) (int 2) (int 3))
+    "0.0" (Version.)
+    "ca761232-ed42-11ce-bacd-00aa0057b223" (Guid. "ca761232ed4211cebacd00aa0057b223")))
 
 (deftest init-object
-  (cljclr=magic
-   (Guid.)))
+  (is (= "00000000-0000-0000-0000-000000000000" (str (Guid.)))))
 
 (deftest unresolvable-type-hint-spaced-pipe
   (clojure.test/is
@@ -57,8 +53,8 @@
             (compile-error-cause '(System.Guid. ^NoSuchType (byte-array 16))))))
 
 (deftest resolvable-array-type-hint-still-works
-  (cljclr=magic
-   (System.Guid. ^|System.Byte[]| (byte-array 16))))
+  (is (= "00000000-0000-0000-0000-000000000000"
+         (str (System.Guid. ^|System.Byte[]| (byte-array 16))))))
 
 (deftest inherited-interface-property
   (clojure.test/is

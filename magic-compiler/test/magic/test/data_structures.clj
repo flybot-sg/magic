@@ -1,6 +1,5 @@
 (ns magic.test.data-structures
-  (:require [clojure.test :refer [deftest]])
-  (:use magic.test.common))
+  (:require [clojure.test :refer [deftest is are]]))
 
 (deftest test-equality
   ; nil is not equal to any other value
