@@ -67,6 +67,20 @@ On the JVM, `num` casts its argument to `Number`. The cast lets `nil` through. C
 
 Java's quotient takes the dividend's scale minus the divisor's scale, when it can. ClojureCLR's `BigDecimal.DivideInteger` always gives it scale 0, as the General Decimal Arithmetic spec does. `rem` and `mod` subtract the quotient times the divisor, so the quotient's scale changes their scale too. `=` ignores the scale, but `str` and `pr` show it.
 
+### Casting NaN to an integer
+
+**Rule 2**: match JVM Clojure. The unsigned casts, which the JVM does not have, follow the signed cast of the same width.
+
+**Since**: `develop` after 0.14.0, in `<sha>`.
+
+| Form | JVM | MAGIC | ClojureCLR |
+|---|---|---|---|
+| `((fn [^double x] (int x)) ##NaN)` | `0` | `0` | `-2147483648` on Mono and .NET 8 on x64, `0` on arm64 and on .NET 10 |
+| `((fn [^double x] (byte x)) ##NaN)` | throws `IllegalArgumentException` | throws `ArgumentException` | throws `ArgumentException` on Mono and .NET 8 on x64, `0` on arm64 and on .NET 10 |
+| `(ulong (identity ##NaN))` | no `ulong` | `0` | throws `OverflowException` |
+
+Java converts NaN to `0`. The JVM's `int` and `long` casts let NaN through to that conversion; its `byte`, `short` and `char` casts reject it. ClojureCLR lets NaN through to a C# cast in all but `char`. ECMA-335 leaves that cast's result unspecified, so Mono and .NET 8 return what the CPU gives: the type's minimum on x64, `0` on arm64. .NET 9 and later give `0`. MAGIC follows the JVM on every CPU. Its boxed casts, `ulong` included, truncate and check the range as the JVM's `longCast` does.
+
 ### `parse-long`
 
 **Rule 1**: follow the docstring. Trailing NULs and non-ASCII digits fall to rule 3.
@@ -329,6 +343,20 @@ The JVM reads a double through `BigDecimal.valueOf`, which uses its shortest dec
 | `(== \a 97)` | throws `ClassCastException` | `true` | `true` |
 
 On the JVM, a `Character` is not a `Number`. ClojureCLR and MAGIC use the UTF-16 code of a `Char` in arithmetic.
+
+### Unsigned types
+
+| Form | JVM | MAGIC | ClojureCLR |
+|---|---|---|---|
+| `(byte -1)` | `-1` | throws `ArgumentException` | throws `ArgumentException` |
+| `(byte 200)` | throws `IllegalArgumentException` | `200` | `200` |
+| `(vec (byte-array [-1 200]))` | `[-1 -56]` | `[255 200]` | `[255 200]` |
+| `((fn [^double x] (byte x)) -0.5)` | `0` | throws `ArgumentException` | `0` |
+| `((fn [^double x] (uint x)) -0.5)`, `((fn [^double x] (ulong x)) -0.5)` | no `uint` or `ulong` | throws `ArgumentException` | `0` |
+
+On the JVM, a byte is signed, from -128 to 127. ClojureCLR and MAGIC map `byte` and `byte-array` to `System.Byte`, which is unsigned, from 0 to 255, so a `byte[]` passes as is to .NET APIs such as streams and encodings. `sbyte` is the signed one. `byte-array` wraps a value out of range on both.
+
+MAGIC checks a primitive double against an unsigned type's range before truncating it, as the JVM does for `char`, its only unsigned type. So `-0.5` throws for `byte`, `ushort`, `uint` and `ulong`, but `(byte (identity -0.5))` gives `0`. ClojureCLR has no cast from a double to these types: it boxes the double, then truncates it.
 
 ### Exception from a narrowing cast
 
