@@ -94,6 +94,6 @@
              [(.count o) (.GetHashCode o)])))
 
 (deftest rejects-non-object-class
-  (clojure.test/is
+  (is
    (= "reify only supports interfaces or System.Object as parent types, got System.IO.MemoryStream"
       (compile-error-cause '(reify System.IO.MemoryStream (ToString [_] "x"))))))

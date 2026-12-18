@@ -18,10 +18,10 @@
   (is (= 7 (int (rand-nth [7])))))
 
 (deftest boxed-ulong-cast
-  (clojure.test/is (true? (m/eval '(== 1 (long (identity (ulong 1)))))))
-  (clojure.test/is (true? (m/eval '(== 1 (int (identity (ulong 1)))))))
-  (clojure.test/is (= :threw (m/eval '(try (long (identity (ulong 18446744073709551615)))
-                                           (catch ArgumentException e :threw))))))
+  (is (true? (m/eval '(== 1 (long (identity (ulong 1)))))))
+  (is (true? (m/eval '(== 1 (int (identity (ulong 1)))))))
+  (is (= :threw (m/eval '(try (long (identity (ulong 18446744073709551615)))
+                              (catch ArgumentException e :threw))))))
 
 (def cast-targets '[byte sbyte short ushort int uint long ulong char])
 (def cast-sources '[byte sbyte short ushort int uint long ulong char float double])
@@ -38,8 +38,8 @@
   (testing "a value every type can hold converts, so no pair loses its conversion"
     (doseq [target cast-targets
             source cast-sources]
-      (clojure.test/is (true? (m/eval (cast-form target source 1)))
-                       (str "(" target " ^" source " 1)"))))
+      (is (true? (m/eval (cast-form target source 1)))
+          (str "(" target " ^" source " 1)"))))
   (testing "a value the target cannot hold throws, and only where it cannot hold it"
     (doseq [[target source v] [['byte   'long   300]
                                ['byte   'int    300]
@@ -62,25 +62,25 @@
                                ['char   'long   100000]
                                ['char   'int    -1]
                                ['char   'ulong  100000]]]
-      (clojure.test/is (= :threw (m/eval (cast-form target source v)))
-                       (str "(" target " ^" source " " v ")")))))
+      (is (= :threw (m/eval (cast-form target source v)))
+          (str "(" target " ^" source " " v ")")))))
 
 (deftest literal-narrowing-matches-runtime-semantics
   (testing "an out-of-range literal throws at runtime, catchable, instead of aborting compilation"
-    (clojure.test/are [form] (= :threw (m/eval form))
+    (are [form] (= :threw (m/eval form))
       '(try (int 4294967296) (catch ArgumentException e :threw))
       '(try (uint -1) (catch ArgumentException e :threw))
       '(try (byte 300) (catch ArgumentException e :threw))
       '(try (ulong -1) (catch ArgumentException e :threw))))
   (testing "a fractional literal truncates as the runtime cast does, not Convert's rounding"
-    (clojure.test/is (== 1 (m/eval '(int 1.5))))
-    (clojure.test/is (== 2 (m/eval '(int 2.5))))
-    (clojure.test/is (== -1 (m/eval '(long -1.5))))
-    (clojure.test/is (== 1 (m/eval '(byte 1.5)))))
+    (is (== 1 (m/eval '(int 1.5))))
+    (is (== 2 (m/eval '(int 2.5))))
+    (is (== -1 (m/eval '(long -1.5))))
+    (is (== 1 (m/eval '(byte 1.5)))))
   (testing "an in-range literal still reinterprets"
-    (clojure.test/is (== 42 (m/eval '(int 42.0))))
-    (clojure.test/is (== 1.5 (m/eval '(float 1.5))))
-    (clojure.test/is (true? (m/eval '(== 4294967295 (uint 4294967295)))))))
+    (is (== 42 (m/eval '(int 42.0))))
+    (is (== 1.5 (m/eval '(float 1.5))))
+    (is (true? (m/eval '(== 4294967295 (uint 4294967295)))))))
 
 (deftest checked-narrowing-keeps-value-preserving-conversions
   (are [expected expr] (== expected expr)
@@ -93,12 +93,12 @@
 
 (deftest unchecked-narrowing-cast-still-wraps
   (is (zero? ((fn [^long x] (unchecked-int x)) 4294967296)))
-  (clojure.test/is
+  (is
    (zero? (binding [*unchecked-math* true]
             (m/eval '((fn [^long x] (int x)) 4294967296))))))
 
 (deftest checked-narrowing-call-sites
-  (clojure.test/are [form] (= :threw (m/eval form))
+  (are [form] (= :threw (m/eval form))
     '(try (let [a (int-array [10 20 30])] ((fn [^long i] (aget a i)) 4294967296))
           (catch ArgumentException e :threw))
     '(try (let [a (int-array [10 20 30])] ((fn [^long i] (nth a i)) 4294967296))
