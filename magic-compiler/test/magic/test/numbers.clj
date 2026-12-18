@@ -17,22 +17,29 @@
   (is (= \A (char (rand-nth [65]))))
   (is (= 7 (int (rand-nth [7])))))
 
-(deftest boxed-ulong-cast
-  (is (true? (m/eval '(== 1 (long (identity (ulong 1)))))))
-  (is (true? (m/eval '(== 1 (int (identity (ulong 1)))))))
-  (is (= :threw (m/eval '(try (long (identity (ulong 18446744073709551615)))
-                              (catch ArgumentException e :threw))))))
-
 (def cast-targets '[byte sbyte short ushort int uint long ulong char])
 (def cast-sources '[byte sbyte short ushort int uint long ulong char float double])
 
 (defn cast-form
-  "Compares inside the compiled form, because an unsigned result does not
+  "Casts v from a local hinted source, or boxed when source is :boxed. Compares
+   with expected inside the compiled form, because an unsigned result does not
    survive the host boundary."
-  [target source v]
-  (read-string
-   (str "(try (== " v " ((fn [^" source " x] (" target " x)) " v "))"
-        "  (catch ArgumentException e :threw))")))
+  ([target source v] (cast-form target source v v))
+  ([target source v expected]
+   (read-string
+    (str "(try (== " expected " "
+         (if (= :boxed source)
+           (str "(" target " (identity " v "))")
+           (str "((fn [^" source " x] (" target " x)) " v ")"))
+         ")  (catch ArgumentException e :threw))"))))
+
+(deftest boxed-ulong-cast
+  (is (true? (m/eval '(== 1 (long (identity (ulong 1)))))))
+  (is (true? (m/eval '(== 1 (int (identity (ulong 1)))))))
+  (is (true? (m/eval '(= "10000000000000000000" (str (ulong (identity 1e19)))))))
+  (doseq [target '[sbyte short long]]
+    (is (= :threw (m/eval (cast-form target :boxed '(ulong 18446744073709551615))))
+        (str "(" target " (identity (ulong 18446744073709551615)))"))))
 
 (deftest checked-narrowing-every-source-target-pair
   (testing "a value every type can hold converts, so no pair loses its conversion"
@@ -88,8 +95,62 @@
     4294967295 ((fn [^uint x] (long x)) (uint 4294967295))
     4294967295 ((fn [^uint x] (ulong x)) (uint 4294967295))
     65535 ((fn [^char x] (int x)) \uFFFF)
-    7 ((fn [^long x] (int x)) 7)
-    #_#_0 ((fn [^double x] (int x)) Double/NaN)))
+    7 ((fn [^long x] (int x)) 7)))
+
+(deftest nan-narrowing-matches-jvm
+  (testing "a primitive NaN gives 0 for a 32 or 64-bit target, and throws for a narrower one"
+    (doseq [source '[float double]
+            target cast-targets]
+      (is (= (if ('#{int uint long ulong} target) true :threw)
+             (m/eval (cast-form target source 'Double/NaN 0)))
+          (str "(" target " ^" source " NaN)"))))
+  (testing "a boxed NaN gives 0 for every target"
+    (doseq [v '[Double/NaN (float Double/NaN)]
+            target cast-targets]
+      (is (true? (m/eval (cast-form target :boxed v 0)))
+          (str "(" target " (identity " v "))")))))
+
+(deftest infinity-narrowing-throws
+  (doseq [v '[Single/PositiveInfinity Single/NegativeInfinity]  ; a double infinity fails floatCast first
+          source '[float double :boxed]
+          target cast-targets]
+    (is (= :threw (m/eval (cast-form target source v)))
+        (str "(" target " " source " " v ")"))))
+
+(deftest primitive-negative-fraction-narrowing
+  (testing "a signed target truncates -0.5 to 0; an unsigned one rejects it before truncating, as the JVM's char does"
+    (doseq [source '[float double]
+            target cast-targets]
+      (is (= (if ('#{byte ushort uint ulong char} target) :threw true)
+             (m/eval (cast-form target source -0.5 0)))
+          (str "(" target " ^" source " -0.5)")))))
+
+(deftest boxed-cast-truncates-as-long-does
+  (doseq [[v expected] '[[2.7 2] [-0.5 0] [(float 2.7) 2] [7/2 3] [-1/2 0]
+                         [(decimal 3.5) 3] [(decimal -0.5) 0] [(bigdec 3.5) 3]]
+          target cast-targets]
+    (is (true? (m/eval (cast-form target :boxed v expected)))
+        (str "(" target " (identity " v "))"))))
+
+(deftest boxed-ulong-cast-checks-the-range
+  (testing "a big number up to 2^64 - 1 converts"
+    (doseq [v '[18446744073709551615N (biginteger 18446744073709551615)
+                36893488147419103231/2 18446744073709551615.9M]]
+      (is (true? (m/eval `(= "18446744073709551615" (str (ulong (identity ~v))))))
+          (str "(ulong (identity " v "))"))))
+  (testing "a number below 0 or above 2^64 - 1 throws ArgumentException"
+    (doseq [v '[-1 -1N -1.5 (float -1.5) -3/2 (decimal -1.5) -1.5M (biginteger -1)
+                18446744073709551616N (decimal 1e20)]]
+      (is (= :threw (m/eval (cast-form 'ulong :boxed v)))
+          (str "(ulong (identity " v "))")))))
+
+(deftest boxed-decimal-cast-is-exact
+  (doseq [[target v expected] '[[byte (Decimal/Parse "255.99999999999999999") 255]
+                                [uint (Decimal/Parse "4294967295.99999999") 4294967295]
+                                [long (Decimal/Parse "9007199254740993") 9007199254740993]]]
+    (is (true? (m/eval (cast-form target :boxed v expected)))
+        (str "(" target " (identity " v "))")))
+  (is (= :threw (m/eval (cast-form 'long :boxed '(Decimal/Parse "9223372036854775808"))))))
 
 (deftest unchecked-narrowing-cast-still-wraps
   (is (zero? ((fn [^long x] (unchecked-int x)) 4294967296)))
