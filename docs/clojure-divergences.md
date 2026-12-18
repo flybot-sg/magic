@@ -67,6 +67,20 @@ On the JVM, `num` casts its argument to `Number`. The cast lets `nil` through. C
 
 Java's quotient takes the dividend's scale minus the divisor's scale, when it can. ClojureCLR's `BigDecimal.DivideInteger` always gives it scale 0, as the General Decimal Arithmetic spec does. `rem` and `mod` subtract the quotient times the divisor, so the quotient's scale changes their scale too. `=` ignores the scale, but `str` and `pr` show it.
 
+### Casting NaN to an integer
+
+**Rule 2**: match JVM Clojure. The unsigned casts, which the JVM does not have, follow the signed cast of the same width.
+
+**Since**: `develop` after 0.14.0, in `<sha>`.
+
+| Form | JVM | MAGIC | ClojureCLR |
+|---|---|---|---|
+| `((fn [^double x] (int x)) ##NaN)` | `0` | `0` | `-2147483648` on Mono and .NET 8 on x64, `0` on arm64 and on .NET 10 |
+| `((fn [^double x] (byte x)) ##NaN)` | throws `IllegalArgumentException` | throws `ArgumentException` | throws `ArgumentException` on Mono and .NET 8 on x64, `0` on arm64 and on .NET 10 |
+| `(ulong (identity ##NaN))` | no `ulong` | `0` | throws `OverflowException` |
+
+Java converts NaN to `0`. The JVM's `int` and `long` casts let NaN through to that conversion; its `byte`, `short` and `char` casts reject it. ClojureCLR lets NaN through to a C# cast in all but `char`. ECMA-335 leaves that cast's result unspecified, so Mono and .NET 8 return what the CPU gives: the type's minimum on x64, `0` on arm64. .NET 9 and later give `0`. MAGIC follows the JVM on every CPU. Its boxed casts, `ulong` included, truncate and check the range as the JVM's `longCast` does.
+
 ### `parse-long`
 
 **Rule 1**: follow the docstring. Trailing NULs and non-ASCII digits fall to rule 3.
