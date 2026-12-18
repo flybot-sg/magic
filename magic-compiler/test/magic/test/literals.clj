@@ -20,9 +20,9 @@
 
 (deftest unsigned-constants
   (is (= UInt32 (type UInt32/MaxValue)))
-  (clojure.test/is (= "4294967295" (str UInt32/MaxValue)))
+  (is (= "4294967295" (str UInt32/MaxValue)))
   (is (= UInt64 (type UInt64/MaxValue)))
-  (clojure.test/is (= "18446744073709551615" (str UInt64/MaxValue))))
+  (is (= "18446744073709551615" (str UInt64/MaxValue))))
 
 (deftest sets
   (is (= (hash-set) #{})))

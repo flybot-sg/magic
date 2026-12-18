@@ -43,12 +43,12 @@
   (is (= "00000000-0000-0000-0000-000000000000" (str (Guid.)))))
 
 (deftest unresolvable-type-hint-spaced-pipe
-  (clojure.test/is
+  (is
    (re-find #"Unable to resolve type hint"
             (compile-error-cause '(System.Guid. ^|System.Byte [] | (byte-array 16))))))
 
 (deftest unresolvable-type-hint-bare-symbol
-  (clojure.test/is
+  (is
    (re-find #"Unable to resolve type hint"
             (compile-error-cause '(System.Guid. ^NoSuchType (byte-array 16))))))
 
@@ -57,31 +57,31 @@
          (str (System.Guid. ^|System.Byte[]| (byte-array 16))))))
 
 (deftest inherited-interface-property
-  (clojure.test/is
+  (is
    (= 2 (m/eval '(let [d (System.Collections.Hashtable.)]
                    (.Add d "a" 1)
                    (.Add d "b" 2)
                    (.Count ^System.Collections.IDictionary d)))))
-  (clojure.test/is
+  (is
    (= 2 (m/eval '(let [d (System.Collections.Hashtable.)]
                    (.Add d "a" 1)
                    (.Add d "b" 2)
                    (.-Count ^System.Collections.IDictionary d))))))
 
 (deftest inherited-class-property-still-resolves
-  (clojure.test/is
+  (is
    (= "boom" (m/eval '(.Message ^System.ArgumentException
                                 (System.ArgumentException. "boom"))))))
 
 (deftest by-ref-local
-  (clojure.test/is
+  (is
    (= [true 42] (m/eval '(let [r (long 0)]
                            [(Int64/TryParse "42" (by-ref r)) r])))))
 
 (deftest by-ref-type-hinted-local
-  (clojure.test/is
+  (is
    (= [true 42] (m/eval '(let [r (long 0)]
                            [(Int64/TryParse "42" (by-ref ^long r)) r])))))
 
 (deftest generic-type-over-another-assemblys-array-resolves
-  (clojure.test/is (= 0 (m/eval '(.Count (|System.Collections.Generic.List`1[clojure.lang.Keyword[]]|.))))))
+  (is (= 0 (m/eval '(.Count (|System.Collections.Generic.List`1[clojure.lang.Keyword[]]|.))))))
