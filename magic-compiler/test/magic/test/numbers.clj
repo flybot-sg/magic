@@ -413,8 +413,8 @@ Math/pow overflows to Infinity."
     2r00101110 (bit-shift-left 2r00010111 1)
     2r00101110 (apply bit-shift-left [2r00010111 1])
     0 (bit-shift-left 2r10 -1) ; truncated to least 6-bits, 63
-    (apply *' (replicate 2 32)) (bit-shift-left 1 32)
-    (apply *' (replicate 2 16)) (bit-shift-left 1 10000) ; truncated to least 6-bits, 16
+    (apply *' (replicate 32 2)) (bit-shift-left 1 32)
+    (apply *' (replicate 16 2)) (bit-shift-left 1 10000) ; truncated to least 6-bits, 16
     ))
 
 (deftest test-bit-shift-right
@@ -426,8 +426,8 @@ Math/pow overflows to Infinity."
     2r0001011 (bit-shift-right 2r00010111 1)
     2r0001011 (apply bit-shift-right [2r00010111 1])
     0 (bit-shift-right 2r10 -1) ; truncated to least 6-bits, 63
-    1 (bit-shift-right (apply *' (replicate 2 32)) 32)
-    1 (bit-shift-right (apply *' (replicate 2 16)) 10000) ; truncated to least 6-bits, 16
+    1 (bit-shift-right (apply *' (replicate 32 2)) 32)
+    1 (bit-shift-right (apply *' (replicate 16 2)) 10000) ; truncated to least 6-bits, 16
     -1 (bit-shift-right -2r10 1)))
 
 (deftest test-unsigned-bit-shift-right
@@ -439,8 +439,8 @@ Math/pow overflows to Infinity."
     2r0001011 (unsigned-bit-shift-right 2r00010111 1)
     2r0001011 (apply unsigned-bit-shift-right [2r00010111 1])
     0 (unsigned-bit-shift-right 2r10 -1) ; truncated to least 6-bits, 63
-    1 (unsigned-bit-shift-right (apply *' (replicate 2 32)) 32)
-    1 (unsigned-bit-shift-right (apply *' (replicate 2 16)) 10000) ; truncated to least 6-bits, 16
+    1 (unsigned-bit-shift-right (apply *' (replicate 32 2)) 32)
+    1 (unsigned-bit-shift-right (apply *' (replicate 16 2)) 10000) ; truncated to least 6-bits, 16
     9223372036854775807 (unsigned-bit-shift-right -2r10 1)))
 
 (deftest test-bit-clear
