@@ -1,0 +1,10 @@
+# Future minor follow-ups
+
+- Issue: `#=` constructor and static-method calls, and record literals such as `#my.Rec{…}`, depend on `*read-eval-invoke-constructor*` and `*read-eval-invoke-static-method*`. Nothing binds those vars, so these forms probably throw `NotSupportedException`. Unverified: no such form has been run yet.
+- `EdnReader.cs` differs from upstream in about 100 lines, roughly the same lag `LispReader.cs` had before #285. It could get the same port.
+- Report upstream: ClojureCLR's `net48` build likely throws `OverflowException` on `1e400`, where MAGIC returns infinity (#111). It could go in `clojure-clr-reporting.md`.
+- Issue: the compiler can't compile array class symbols such as `String/1` ("No compiler for :maybe-host-form") and ignores `:param-tags`, though the reader reads both since #285. The CHANGELOG says so; an issue would track it.
+- Issue: an untyped instance call with exactly 20 arguments fails to compile with `null callsite-type!`; 19 and 21 compile. `dynamic-instance-method-compiler` (`magic-compiler/src/magic/core.clj:805` on `develop`) tests `(<= (count args) (count callsite-instance-method-types))`, but slot 0 of that vector is `CallSiteZeroArityMember`, so its last arity is 19. Use `<`. Repro: `(fn [x] (.Foo x 1 2 … 20))`.
+- `magic-compiler/README.md`'s flags example binds `*sparse-case*` without requiring `magic.spells.sparse-case`. The same binding around `magic.api/eval` throws `No such namespace: magic.spells.sparse-case`, and works once that namespace is required. Either add the require to the example or have `magic.api` load the spells, as `active-spells`' docstring in `core.clj` says it does.
+- `docs/development.md:51` describes `Csharp.Tests` as "type-name parsing and lookup". It now also covers the reader, numbers, BigDecimal and regex, and some tests are MAGIC's own.
+- The comment at `magic-unity/Editor/PlayerCljAssemblies.cs:16` says "nothing enforces the match" of the extension lists. `extension-mismatches` in `bb/magic/unity.clj` does, through `bb check-drift` and `bb write-metas`. Name that check in the comment instead.

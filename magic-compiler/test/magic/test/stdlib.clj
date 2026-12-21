@@ -527,3 +527,14 @@
       "6ba7b810-0x9d-11d1-80b4-00c04fd430c8"))
   (testing "nil throws"
     (is (thrown? Exception (parse-uuid nil)))))
+
+;;; sys-func resolves its type arguments through the namespace's imports
+
+(deftest test-sys-func-resolves-imported-short-name
+  ;; Timer names both System.Threading.Timer and System.Timers.Timer, so only
+  ;; the import picks one.
+  (is
+   (= |System.Func`1[System.Threading.Timer]|
+      (magic.api/eval '(do (ns magic.test.stdlib.sys-func
+                             (:import [System.Threading Timer]))
+                           (.GetType (sys-func [Timer] [] nil)))))))
