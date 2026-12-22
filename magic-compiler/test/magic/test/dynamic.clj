@@ -1,5 +1,7 @@
 (ns magic.test.dynamic
-  (:require [clojure.test :refer [deftest is are]]))
+  (:require [clojure.test :refer [deftest is are]]
+            [magic.api :as m]
+            [magic.flags :as flags]))
 
 ;; using identity to drop type information
 
@@ -33,10 +35,21 @@
       (let [xx (identity (System.Security.Cryptography.CspParameters.))]
         (set! (.KeyContainerName xx) "Hello!")
         (.KeyContainerName xx))))
-  ;; works in MAGIC because we convert more consistently
-  ;; fails in ClojureCLR because Int64 cannot be converted to Int32
-  ;; in this context
-  #_
-    (let [xx (identity (System.Security.Cryptography.CspParameters.))]
-      (set! (.KeyNumber xx) 99)
-      (.KeyNumber xx)))
+  ;; the long 99 is converted to KeyNumber's Int32
+  (is
+   (= 99
+      (let [xx (identity (System.Security.Cryptography.CspParameters.))]
+        (set! (.KeyNumber xx) 99)
+        (.KeyNumber xx)))))
+
+(deftest dynamic-set-converts-to-member-type
+  (are [legacy?]
+       (= [1.2 1 9]
+          (binding [flags/*legacy-dynamic-callsites* legacy?]
+            (m/eval '(let [xx (identity (System.Security.Cryptography.CspParameters.))
+                           used (set! (.KeyNumber xx) 1.2)
+                           after-used (.KeyNumber xx)]
+                       (set! (.KeyNumber xx) 9)
+                       [used after-used (.KeyNumber xx)]))))
+    false
+    true))
