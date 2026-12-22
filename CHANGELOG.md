@@ -9,6 +9,7 @@
 - A generic type whose type arguments live in another assembly compiles, such as ``List`1[clojure.lang.Keyword]``. Before, it failed with a `NullReferenceException`.
 - **Breaking:** a deferred `:import` that fails throws `TypeNotFoundException`, still with the unloaded-DLL hint. Before, it threw `InvalidOperationException` - [#253](https://github.com/flybot-sg/magic/issues/253).
 - A `reify` object no longer carries the reader's source position as metadata, as on Clojure JVM - [#292](https://github.com/flybot-sg/magic/issues/292).
+- `set!` on an untyped target boxes a primitive value instead of failing with `InvalidProgramException`. It returns the value it was given, as on Clojure JVM. Before, it returned the converted value - [#302](https://github.com/flybot-sg/magic/issues/302).
 
 ### Runtime
 - `Clojure.dll` and `Magic.Runtime.dll` target .NET Framework 4.8 instead of 4.7.1, so `nos` needs Mono 6.x - [#258](https://github.com/flybot-sg/magic/issues/258).

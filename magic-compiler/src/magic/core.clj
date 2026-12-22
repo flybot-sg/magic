@@ -1282,31 +1282,34 @@
                  (il/stfld field)]))
 
 (defn dynamic-set-member-compiler
-  [{:keys [target val] :as ast} compilers]
+  "Symbolic bytecode for set! on an untyped member"
+  [{:keys [target] :as ast} compilers]
   (let [target' (-> target :target)
-        member-name (str (-> target :m-or-f))]
+        member-name (str (:m-or-f target))]
     (if *legacy-dynamic-callsites*
-      [(compile target' compilers)
-       (load-constant (str (-> target :m-or-f)))
-       (compile val compilers)
-       (convert val Object)
-       (il/call (magic.interop/method Magic.Dispatch "SetMember" Object String Object))
-       (convert-type Object (ast-type val))]
+      (compile-set! ast compilers
+                    [(compile target' compilers)
+                     (load-constant member-name)]
+                    Object
+                    [(il/call (magic.interop/method Magic.Dispatch "SetMember" Object String Object))
+                     (il/pop)])
       (let [callsite-name (u/gensym (str "<callsite>set!" member-name))
             callsite-field (il/field Magic.CallSiteSetMember callsite-name internal-static-field [[ThreadStaticAttribute]])
             skip-label (il/label)]
-        [(il/ldsfld callsite-field)
-         (il/ldnull)
-         (il/ceq)
-         (il/brfalse skip-label)
-         (load-constant member-name)
-         (il/newobj (first (.GetConstructors Magic.CallSiteSetMember)))
-         (il/stsfld callsite-field)
-         skip-label
-         (il/ldsfld callsite-field)
-         (compile target' compilers)
-         (compile val compilers)
-         (il/callvirt (interop/method Magic.CallSiteSetMember "Invoke" Object Object))]))))
+        (compile-set! ast compilers
+                      [(il/ldsfld callsite-field)
+                       (il/ldnull)
+                       (il/ceq)
+                       (il/brfalse skip-label)
+                       (load-constant member-name)
+                       (il/newobj (first (.GetConstructors Magic.CallSiteSetMember)))
+                       (il/stsfld callsite-field)
+                       skip-label
+                       (il/ldsfld callsite-field)
+                       (compile target' compilers)]
+                      Object
+                      [(il/callvirt (interop/method Magic.CallSiteSetMember "Invoke" Object Object))
+                       (il/pop)])))))
 
 (defn set!-compiler
   [{:keys [target] :as ast} compilers]
@@ -1336,9 +1339,7 @@
       (compile-set! ast compilers nil (.PropertyType property)
                     (il/call (.GetSetMethod property)))
       (= target-op :dynamic-zero-arity)
-      [(dynamic-set-member-compiler ast compilers)
-       (when (statement? ast)
-         (il/pop))]
+      (dynamic-set-member-compiler ast compilers)
       (= target-op :var)
       (if (:assignable? target)
         (compile-set! ast compilers (load-var (:var target)) Object
