@@ -1250,6 +1250,37 @@
   [{:keys [var] :as ast} compilers]
   [(load-var var)])
 
+(defn- compile-set!
+  "Symbolic bytecode for a :set! node: runs receiver-il (nil for a static
+   member), pushes val converted to store-type, then runs store-il, which must
+   consume both and push nothing. As an expression, the node returns val
+   unconverted."
+  [{:keys [val] :as ast} compilers receiver-il store-type store-il]
+  (let [value-used? (not (statement? ast))
+        v (il/local (ast-type val))]
+    [receiver-il
+     (compile val compilers)
+     (when value-used?
+       [(il/stloc v)
+        (il/ldloc v)])
+     (convert val store-type)
+     store-il
+     (when value-used?
+       (il/ldloc v))]))
+
+(defn- compile-instance-field-set!
+  "compile-set! for an instance field. The caller passes volatile? because
+   field-volatile? can't tell for a deftype's own fields, which are
+   FieldBuilders."
+  [ast compilers receiver-il field volatile?]
+  (when (.IsInitOnly field)
+    (throw (ex-info "Cannot set! immutable field"
+                    {:field (.Name field) :type (.DeclaringType field) :form (:form ast)})))
+  (compile-set! ast compilers receiver-il (.FieldType field)
+                [(when volatile?
+                   (il/volatile))
+                 (il/stfld field)]))
+
 (defn dynamic-set-member-compiler
   [{:keys [target val] :as ast} compilers]
   (let [target' (-> target :target)
@@ -1278,83 +1309,41 @@
          (il/callvirt (interop/method Magic.CallSiteSetMember "Invoke" Object Object))]))))
 
 (defn set!-compiler
-  [{:keys [target val] :as ast} compilers]
+  [{:keys [target] :as ast} compilers]
   (let [target-op (:op target)
         target' (-> target :target)
         field (-> target :field)
-        property (-> target :property)
-        value-used? (not (statement? ast))
-        target-type (ast-type target')]
+        property (-> target :property)]
     (cond
       (= target-op :instance-field)
-      (if (.IsInitOnly field)
-        (throw (ex-info "Cannot set! immutable field"
-                        {:field (.Name field) :type (.DeclaringType field) :form (:form ast)}))
-        (let [v (il/local (ast-type val))]
-          [(if (types/is-value-type? target-type)
-             (compile (assoc target' :load-address? true) compilers)
-             (compile target' compilers))
-           (compile val compilers)
-           (when value-used?
-             [(il/stloc v)
-              (il/ldloc v)])
-           (convert val (.FieldType field))
-           (when (field-volatile? field)
-             (il/volatile))
-           (il/stfld field)
-           (when value-used?
-             (il/ldloc v))]))
+      (compile-instance-field-set!
+       ast compilers
+       (compile (if (types/is-value-type? (ast-type target'))
+                  (assoc target' :load-address? true)
+                  target')
+                compilers)
+       field (field-volatile? field))
       (= target-op :instance-property)
       (if (.CanWrite property)
-        (let [v (il/local (ast-type val))]
-          [(compile target' compilers)
-           (compile val compilers)
-           (if value-used?
-             [(il/stloc v)
-              (il/ldloc v)])
-           (convert val (.PropertyType property))
-           (il/callvirt (.GetSetMethod property))
-           (if value-used?
-             (il/ldloc v))])
+        (compile-set! ast compilers (compile target' compilers) (.PropertyType property)
+                      (il/callvirt (.GetSetMethod property)))
         (throw (ex-info "Cannot set! propery with no public setter"
                         {:property (.Name property) :type (.DeclaringType property) :form (:form ast)})))
       (= target-op :static-field)
-      (let [v (il/local (ast-type val))]
-        [(compile val compilers)
-         (if value-used?
-           [(il/stloc v)
-            (il/ldloc v)])
-         (convert val (.FieldType field))
-         (il/stsfld field)
-         (if value-used?
-           (il/ldloc v))])
+      (compile-set! ast compilers nil (.FieldType field)
+                    (il/stsfld field))
       (= target-op :static-property)
-      (let [v (il/local (ast-type val))]
-        [(compile val compilers)
-         (if value-used?
-           [(il/stloc v)
-            (il/ldloc v)])
-         (convert val (.PropertyType property))
-         (il/call (.GetSetMethod property))
-         (when value-used?
-           (il/ldloc v))])
+      (compile-set! ast compilers nil (.PropertyType property)
+                    (il/call (.GetSetMethod property)))
       (= target-op :dynamic-zero-arity)
       [(dynamic-set-member-compiler ast compilers)
-       (when-not value-used?
+       (when (statement? ast)
          (il/pop))]
       (= target-op :var)
       (if (:assignable? target)
-        (let [v (il/local (ast-type val))]
-          [(load-var (:var target))
-           (compile val compilers)
-           (when value-used?
-             [(il/stloc v)
-              (il/ldloc v)])
-           (convert val Object)
-           (il/call (interop/method clojure.lang.Var "set" Object))
-           (il/pop)
-           (when value-used?
-             (il/ldloc v))])
+        (compile-set! ast compilers (load-var (:var target)) Object
+                      [(il/call (interop/method clojure.lang.Var "set" Object))
+                       (il/pop)])
         (throw! "Cannot assign to non-assignable var " (:var target))))))
 
 (defn has-arity-method
@@ -2246,30 +2235,11 @@
               (compile* ast compilers)))
           :set!
           (fn deftype-set!-compiler
-            [{:keys [target val] :as ast} cmplrs]
-            (let [value-used? (not (statement? ast))]
+            [{:keys [target] :as ast} cmplrs]
+            (let [field (:field target)]
               (cond (and (= :instance-field (:op target))
-                         (fieldinfos-set (:field target)))
-                    (let [field (:field target)
-                          val-local (il/local (ast-type val))]
-                      (if (.IsInitOnly field)
-                        (throw (ex-info "Cannot set! immutable field"
-                                        {:field (.Name field) :type (.DeclaringType field) :form (:form ast)}))
-                        [(il/ldarg-0)
-                         (compile val cmplrs)
-                         (when value-used?
-                           [(il/stloc val-local)
-                            (il/ldloc val-local)])
-                         ;; without this the stack value keeps its static type
-                         ;; (often Object from an invoke return) and stfld into
-                         ;; a hinted field emits unverifiable IL: Mono accepts
-                         ;; it, IL2CPP rejects the generated C++.
-                         (convert val (.FieldType field))
-                         (when (volatile? field)
-                           (il/volatile))
-                         (il/stfld field)
-                         (when value-used?
-                           (il/ldloc val-local))]))
+                         (fieldinfos-set field))
+                    (compile-instance-field-set! ast cmplrs (il/ldarg-0) field (volatile? field))
                     (and (= :local (:op target))
                          (= :field (:local target))
                          (field-map (-> target :name str)))
