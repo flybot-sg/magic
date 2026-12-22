@@ -1790,7 +1790,7 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static byte byteCast(sbyte x)
         {
-            if (x < 0 || x > Byte.MaxValue)
+            if (x < 0)
                 throw new ArgumentException("Value out of range for byte: " + x);
 
             return (byte)x;
@@ -2063,7 +2063,7 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static ushort ushortCast(sbyte x)
         {
-            if (x < 0 || x > UInt16.MaxValue)
+            if (x < 0)
                 throw new ArgumentException("Value out of range for ushort: " + x);
 
             return (ushort)x;
@@ -2072,7 +2072,7 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static ushort ushortCast(short x)
         {
-            if (x < 0 || x > UInt16.MaxValue)
+            if (x < 0)
                 throw new ArgumentException("Value out of range for ushort: " + x);
 
             return (ushort)x;
@@ -2151,7 +2151,7 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static uint uintCast(sbyte x)
         {
-            if (x < 0 || x > UInt32.MaxValue)
+            if (x < 0)
                 throw new ArgumentException("Value out of range for uint: " + x);
 
             return (uint)x;
@@ -2160,7 +2160,7 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static uint uintCast(short x)
         {
-            if (x < 0 || x > UInt32.MaxValue)
+            if (x < 0)
                 throw new ArgumentException("Value out of range for uint: " + x);
 
             return (uint)x;
@@ -2175,7 +2175,7 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static uint uintCast(int x)
         {
-            if (x < 0 || x > UInt32.MaxValue)
+            if (x < 0)
                 throw new ArgumentException("Value out of range for uint: " + x);
 
             return (uint)x;
@@ -2322,7 +2322,7 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static char charCast(sbyte x)
         {
-            if (x < 0 || x > Char.MaxValue)
+            if (x < 0)
                 throw new ArgumentException("Value out of range for char: " + x);
 
             return (char)x;
@@ -2331,7 +2331,7 @@ namespace clojure.lang
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Naming", "CA1709:IdentifiersShouldBeCasedCorrectly")]
         public static char charCast(short x)
         {
-            if (x < 0 || x > Char.MaxValue)
+            if (x < 0)
                 throw new ArgumentException("Value out of range for char: " + x);
 
             return (char)x;
@@ -4510,7 +4510,12 @@ namespace clojure.lang
             {
                 var len = stream.Length;
                 var data = new byte[len];
-                stream.Read(data, 0, (int)len);
+                int numRead = stream.Read(data, 0, (int)len);
+                if (numRead < len)
+                {
+                    throw new EndOfStreamException("Could not read entire stream");
+                }
+
                 return data;
             }
             finally
