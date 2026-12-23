@@ -1285,7 +1285,7 @@
   "Symbolic bytecode for set! on an untyped member"
   [{:keys [target] :as ast} compilers]
   (let [target' (-> target :target)
-        member-name (str (:m-or-f target))]
+        member-name (str (or (:m-or-f target) (:field target)))]
     (if *legacy-dynamic-callsites*
       (compile-set! ast compilers
                     [(compile target' compilers)
@@ -1338,14 +1338,27 @@
       (= target-op :static-property)
       (compile-set! ast compilers nil (.PropertyType property)
                     (il/call (.GetSetMethod property)))
-      (= target-op :dynamic-zero-arity)
+      (#{:instance-method :static-method} target-op)
+      (throw (ex-info "Invalid assignment target"
+                      {:method (some-> (:method target) .Name) :type (some-> (:method target) .DeclaringType) :form (:form ast)}))
+      (#{:dynamic-zero-arity :dynamic-field} target-op)
       (dynamic-set-member-compiler ast compilers)
       (= target-op :var)
       (if (:assignable? target)
         (compile-set! ast compilers (load-var (:var target)) Object
                       [(il/call (interop/method clojure.lang.Var "set" Object))
                        (il/pop)])
-        (throw! "Cannot assign to non-assignable var " (:var target))))))
+        (throw! "Cannot assign to non-assignable var " (:var target)))
+      ;; compiling it throws the analyzer's error, which set! would otherwise drop
+      (= target-op :error)
+      (compile target compilers)
+      ;; a deftype's mutable fields never get here: deftype-set!-compiler takes them
+      (= target-op :local)
+      (throw (ex-info (str "Cannot assign to non-mutable: " (:form target))
+                      {:form (:form ast)}))
+      :else
+      (throw (ex-info "Invalid assignment target"
+                      {:op target-op :form (:form ast)})))))
 
 (defn has-arity-method
   "Symbolic bytecode for the IFnArity.HasArity method"

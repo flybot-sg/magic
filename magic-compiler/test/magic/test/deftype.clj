@@ -96,3 +96,13 @@
   (m/eval '(deftype RedefBox [a b]))
   (let [t (symbol (str (namespace-munge *ns*) ".RedefBox"))]
     (is (= 2 (m/eval (list '.-b (list 'new t 1 2)))))))
+
+(deftest set!-mutable-field-as-local
+  (is (= [1 5 6]
+         (m/eval '(do (definterface ICounter (bump []) (put [v]))
+                      (deftype Counter [^:unsynchronized-mutable n]
+                        ICounter
+                        (bump [_] (set! n (inc n)) n)
+                        (put [_ v] (set! n v)))
+                      (let [c (Counter. 0)]
+                        [(.bump c) (.put c 5) (.bump c)]))))))

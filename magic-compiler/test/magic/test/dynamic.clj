@@ -42,6 +42,28 @@
         (set! (.KeyNumber xx) 99)
         (.KeyNumber xx)))))
 
+(deftest dynamic-field-set
+  (is (= ["used" "used" "unused"]
+         (let [xx (identity (System.Security.Cryptography.CspParameters.))
+               used (set! (.-KeyContainerName xx) "used")
+               after-used (.KeyContainerName xx)]
+           (set! (.-KeyContainerName xx) "unused")
+           [used after-used (.KeyContainerName xx)]))))
+
+;; an untyped set! never resolves to a method, even one named like the field
+(deftest dynamic-set-skips-same-named-method
+  (is
+   (= [9 9 10]
+      (m/eval '(do (definterface ISetFieldA (a []))
+                   (deftype SetFieldA [^:unsynchronized-mutable a]
+                     ISetFieldA
+                     (a [_] :method))
+                   (let [x (identity (SetFieldA. 1))
+                         used (set! (.a x) 9)
+                         after-used (.-a ^SetFieldA x)]
+                     (set! (.a x) 10)
+                     [used after-used (.-a ^SetFieldA x)]))))))
+
 (deftest dynamic-set-converts-to-member-type
   (are [legacy?]
        (= [1.2 1 9]

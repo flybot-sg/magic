@@ -90,3 +90,28 @@
 
 (deftest generic-type-over-another-assemblys-array-resolves
   (is (= 0 (m/eval '(.Count (|System.Collections.Generic.List`1[clojure.lang.Keyword[]]|.))))))
+
+(defn- set!-errors
+  "The compile errors of form with its value used and unused. A fn body, since
+   a top-level do compiles each form with its value used."
+  [form]
+  (mapv compile-error-cause [form (list 'fn [] form nil)]))
+
+(deftest set!-invalid-target
+  (are [message form] (= [message message] (set!-errors form))
+    ;; a zero-arg method
+    "Invalid assignment target" '(set! (.GetHashCode "x") 1)
+    "Invalid assignment target" '(set! (. "x" (GetHashCode)) 1)
+    "Invalid assignment target" '(set! (. System.Guid NewGuid) 1)
+    ;; a member the analyzer couldn't find
+    "Could not find instance method, field, or property Nope for type System.String while analyzing form (.Nope \"x\")"
+    '(set! (.Nope "x") 1)
+    "Could not find instance field, or property Nope for type System.String while analyzing form (.-Nope \"x\")"
+    '(set! (.-Nope "x") 1)
+    "Could not find static method, field, or property Nope for type System.Guid while analyzing form (. System.Guid Nope)"
+    '(set! (. System.Guid Nope) 1)
+    ;; a local that isn't a deftype's mutable field
+    "Cannot assign to non-mutable: x" '(let [x 1] (set! x 2))
+    ;; anything else
+    "Invalid assignment target" '(set! (identity 1) 2)
+    "Invalid assignment target" '(set! (.Substring (identity "x") 1) 2)))
