@@ -1,5 +1,5 @@
 (ns magic.test.deftype
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.test :refer [deftest is are]]
             [magic.api :as m]
             [magic.test.common :refer [compile-error-cause]]))
 
@@ -96,3 +96,43 @@
   (m/eval '(deftype RedefBox [a b]))
   (let [t (symbol (str (namespace-munge *ns*) ".RedefBox"))]
     (is (= 2 (m/eval (list '.-b (list 'new t 1 2)))))))
+
+(deftest set!-mutable-field-as-local
+  (is (= [1 5 6]
+         (m/eval '(do (definterface ICounter (bump []) (put [v]))
+                      (deftype Counter [^:unsynchronized-mutable n]
+                        ICounter
+                        (bump [_] (set! n (inc n)) n)
+                        (put [_ v] (set! n v)))
+                      (let [c (Counter. 0)]
+                        [(.bump c) (.put c 5) (.bump c)]))))))
+
+(deftest set!-hinted-mutable-field
+  (is (= 5
+         (m/eval '(do (definterface ISetHinted (go []))
+                      (deftype SetHinted [^:unsynchronized-mutable n]
+                        ISetHinted
+                        (go [_] (set! ^long n 5) n))
+                      (.go (SetHinted. 1)))))))
+
+(deftest set!-field-of-another-instance
+  (are [target] (= [1 9 9]
+                   (m/eval (list 'do
+                                 '(definterface ISetOther (go [o]) (n []))
+                                 (list 'deftype 'SetOther '[^:unsynchronized-mutable n]
+                                       'ISetOther
+                                       (list 'go '[_ o] (list 'set! target 8) (list 'set! target 9))
+                                       '(n [_] n))
+                                 '(let [a (SetOther. 1) b (SetOther. 2)
+                                        returned (.go a b)]
+                                    [(.n a) (.n b) returned]))))
+    '(.-n ^SetOther o)
+    '(. ^SetOther o n)))
+
+(deftest set!-field-of-this-in-a-closure
+  (is (= [9 9]
+         (m/eval '(do (definterface ISetClosure (go []))
+                      (deftype SetClosure [^:unsynchronized-mutable n]
+                        ISetClosure
+                        (go [this] [((fn [] (set! (.-n this) 9))) n]))
+                      (.go (SetClosure. 1)))))))

@@ -1285,7 +1285,7 @@
   "Symbolic bytecode for set! on an untyped member"
   [{:keys [target] :as ast} compilers]
   (let [target' (-> target :target)
-        member-name (str (:m-or-f target))]
+        member-name (str (or (:m-or-f target) (:field target)))]
     (if *legacy-dynamic-callsites*
       (compile-set! ast compilers
                     [(compile target' compilers)
@@ -1318,6 +1318,9 @@
         field (-> target :field)
         property (-> target :property)]
     (cond
+      ;; the hint in (set! ^String (.-foo x) v) has no effect on the store
+      (= target-op :tagged)
+      (recur (assoc ast :target (:expr target)) compilers)
       (= target-op :instance-field)
       (compile-instance-field-set!
        ast compilers
@@ -1338,14 +1341,27 @@
       (= target-op :static-property)
       (compile-set! ast compilers nil (.PropertyType property)
                     (il/call (.GetSetMethod property)))
-      (= target-op :dynamic-zero-arity)
+      (#{:instance-method :static-method} target-op)
+      (throw (ex-info "Invalid assignment target"
+                      {:method (some-> (:method target) .Name) :type (some-> (:method target) .DeclaringType) :form (:form ast)}))
+      (#{:dynamic-zero-arity :dynamic-field} target-op)
       (dynamic-set-member-compiler ast compilers)
       (= target-op :var)
       (if (:assignable? target)
         (compile-set! ast compilers (load-var (:var target)) Object
                       [(il/call (interop/method clojure.lang.Var "set" Object))
                        (il/pop)])
-        (throw! "Cannot assign to non-assignable var " (:var target))))))
+        (throw! "Cannot assign to non-assignable var " (:var target)))
+      ;; compiling it throws the analyzer's error, which set! would otherwise drop
+      (= target-op :error)
+      (compile target compilers)
+      ;; a deftype's mutable fields never get here: deftype-set!-compiler takes them
+      (= target-op :local)
+      (throw (ex-info (str "Cannot assign to non-mutable: " (:form target))
+                      {:form (:form ast)}))
+      :else
+      (throw (ex-info "Invalid assignment target"
+                      {:op target-op :form (:form ast)})))))
 
 (defn has-arity-method
   "Symbolic bytecode for the IFnArity.HasArity method"
@@ -2238,9 +2254,17 @@
           (fn deftype-set!-compiler
             [{:keys [target] :as ast} cmplrs]
             (let [field (:field target)]
-              (cond (and (= :instance-field (:op target))
+              (cond (= :tagged (:op target))
+                    (recur (assoc ast :target (:expr target)) cmplrs)
+                    (and (= :instance-field (:op target))
                          (fieldinfos-set field))
-                    (compile-instance-field-set! ast cmplrs (il/ldarg-0) field (volatile? field))
+                    ;; a field named as a local has no target object: it's this
+                    (compile-instance-field-set!
+                     ast cmplrs
+                     (if-let [object (:target target)]
+                       (compile object cmplrs)
+                       (il/ldarg-0))
+                     field (volatile? field))
                     (and (= :local (:op target))
                          (= :field (:local target))
                          (field-map (-> target :name str)))
