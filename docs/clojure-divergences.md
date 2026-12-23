@@ -71,7 +71,7 @@ Java's quotient takes the dividend's scale minus the divisor's scale, when it ca
 
 **Rule 2**: match JVM Clojure. The unsigned casts, which the JVM does not have, follow the signed cast of the same width.
 
-**Since**: `develop` after 0.14.0, in `<sha>`.
+**Since**: `develop` after 0.14.0, in [`e259265a`](https://github.com/flybot-sg/magic/commit/e259265ab242249c0ccef86230c4f0b1a0a6d077).
 
 | Form | JVM | MAGIC | ClojureCLR |
 |---|---|---|---|
@@ -285,6 +285,23 @@ The Clojure reader and the EDN reader call `Double.Parse`. On Mono, `Double.Pars
 
 The cells name the file that `require` loads. `require` and `nos build` look for `.cljr`, then `.cljc`, then `.clj`, as ClojureCLR does. The JVM looks for `.clj`, then `.cljc`. In a library with both files, the `.clj` file is usually for the JVM only. With the JVM's order, MAGIC would load code that it cannot run.
 
+### `set!` on a member
+
+**Rule 2** for the conversion on an untyped target: match JVM Clojure. **Rule 4** for a missing member.
+
+**Since**: `develop` after 0.14.0, in [`ed2e51ad`](https://github.com/flybot-sg/magic/commit/ed2e51adc48187420aa631603756bd58cf7b31e4) for the conversion and `<sha>` for the missing member.
+
+In the first row, `x` is untyped and `n` is an `int` member: `java.awt.Point`'s `x` on the JVM, `CspParameters`'s `KeyNumber` on the CLR.
+
+| Form | JVM | MAGIC | ClojureCLR |
+|---|---|---|---|
+| `(set! (.n x) 99)` | stores `99` | stores `99` | throws `ArgumentException` |
+| `(fn [^String s] (set! (.nope s) 1))` | compiles, throws when called | compile error | compiles, throws when called |
+
+`99` is a `long`, so storing it in an `int` member needs a narrowing conversion. The JVM and MAGIC convert it. ClojureCLR 1.12.6 passes it to .NET reflection, which does not narrow.
+
+When the target's type is known, MAGIC looks the member up at compile time and reports a missing one there, for a read as well as for `set!`. The JVM and ClojureCLR fall back to reflection at run time.
+
 ## Not decided yet
 
 MAGIC got these behaviors from ClojureCLR when Ramsey Nasser forked it.
@@ -357,6 +374,20 @@ On the JVM, a `Character` is not a `Number`. ClojureCLR and MAGIC use the UTF-16
 On the JVM, a byte is signed, from -128 to 127. ClojureCLR and MAGIC map `byte` and `byte-array` to `System.Byte`, which is unsigned, from 0 to 255, so a `byte[]` passes as is to .NET APIs such as streams and encodings. `sbyte` is the signed one. `byte-array` wraps a value out of range on both.
 
 MAGIC checks a primitive double against an unsigned type's range before truncating it, as the JVM does for `char`, its only unsigned type. So `-0.5` throws for `byte`, `ushort`, `uint` and `ulong`, but `(byte (identity -0.5))` gives `0`. ClojureCLR has no cast from a double to these types: it boxes the double, then truncates it.
+
+### Which members `set!` writes, and how it rounds
+
+| Form | JVM | MAGIC | ClojureCLR |
+|---|---|---|---|
+| `(set! (.n x) 1.5)`, with an untyped `x` and an `int` member `n` | stores `1` | stores `2` | throws `ArgumentException` |
+| `(set! (.-a x) 2)` outside the `deftype`, on its `^:unsynchronized-mutable` field `a` | throws `IllegalArgumentException` | writes the field | writes the field |
+| `(set! (. this a) 2)` in a `deftype` with a mutable field `a` and an interface method `a` | compile error | writes the field | writes the field |
+
+On an untyped target, MAGIC converts with `Convert.ChangeType`, which rounds half to even. The JVM truncates, and so does MAGIC when the target's type is known.
+
+The JVM makes a mutable `deftype` field private, so only the type's own methods can write it. ClojureCLR and MAGIC make it public.
+
+For `(. this a)`, the JVM looks for a method before a field, and a method cannot be assigned. ClojureCLR and MAGIC pick the field.
 
 ### Exception from a narrowing cast
 
