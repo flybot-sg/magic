@@ -1318,6 +1318,9 @@
         field (-> target :field)
         property (-> target :property)]
     (cond
+      ;; the hint in (set! ^String (.-foo x) v) has no effect on the store
+      (= target-op :tagged)
+      (recur (assoc ast :target (:expr target)) compilers)
       (= target-op :instance-field)
       (compile-instance-field-set!
        ast compilers
@@ -2251,7 +2254,9 @@
           (fn deftype-set!-compiler
             [{:keys [target] :as ast} cmplrs]
             (let [field (:field target)]
-              (cond (and (= :instance-field (:op target))
+              (cond (= :tagged (:op target))
+                    (recur (assoc ast :target (:expr target)) cmplrs)
+                    (and (= :instance-field (:op target))
                          (fieldinfos-set field))
                     (compile-instance-field-set! ast cmplrs (il/ldarg-0) field (volatile? field))
                     (and (= :local (:op target))

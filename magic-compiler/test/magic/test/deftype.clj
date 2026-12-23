@@ -106,3 +106,11 @@
                         (put [_ v] (set! n v)))
                       (let [c (Counter. 0)]
                         [(.bump c) (.put c 5) (.bump c)]))))))
+
+(deftest set!-hinted-mutable-field
+  (is (= 5
+         (m/eval '(do (definterface ISetHinted (go []))
+                      (deftype SetHinted [^:unsynchronized-mutable n]
+                        ISetHinted
+                        (go [_] (set! ^long n 5) n))
+                      (.go (SetHinted. 1)))))))

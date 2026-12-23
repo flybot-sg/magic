@@ -115,3 +115,17 @@
     ;; anything else
     "Invalid assignment target" '(set! (identity 1) 2)
     "Invalid assignment target" '(set! (.Substring (identity "x") 1) 2)))
+
+(deftest set!-hinted-target
+  (are [expected form] (= expected (m/eval form))
+    ;; an untyped and a typed member
+    "a" '(let [x (identity (System.Security.Cryptography.CspParameters.))]
+           (set! ^String (.-KeyContainerName x) "a")
+           (.KeyContainerName x))
+    "a" '(let [x (System.Security.Cryptography.CspParameters.)]
+           (set! ^String (.-KeyContainerName x) "a")
+           (.KeyContainerName x))
+    ;; a var
+    5 '(binding [*print-length* 1]
+         (set! ^long *print-length* 5)
+         *print-length*)))
