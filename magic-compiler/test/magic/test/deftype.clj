@@ -1,5 +1,5 @@
 (ns magic.test.deftype
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.test :refer [deftest is are]]
             [magic.api :as m]
             [magic.test.common :refer [compile-error-cause]]))
 
@@ -114,3 +114,25 @@
                         ISetHinted
                         (go [_] (set! ^long n 5) n))
                       (.go (SetHinted. 1)))))))
+
+(deftest set!-field-of-another-instance
+  (are [target] (= [1 9 9]
+                   (m/eval (list 'do
+                                 '(definterface ISetOther (go [o]) (n []))
+                                 (list 'deftype 'SetOther '[^:unsynchronized-mutable n]
+                                       'ISetOther
+                                       (list 'go '[_ o] (list 'set! target 8) (list 'set! target 9))
+                                       '(n [_] n))
+                                 '(let [a (SetOther. 1) b (SetOther. 2)
+                                        returned (.go a b)]
+                                    [(.n a) (.n b) returned]))))
+    '(.-n ^SetOther o)
+    '(. ^SetOther o n)))
+
+(deftest set!-field-of-this-in-a-closure
+  (is (= [9 9]
+         (m/eval '(do (definterface ISetClosure (go []))
+                      (deftype SetClosure [^:unsynchronized-mutable n]
+                        ISetClosure
+                        (go [this] [((fn [] (set! (.-n this) 9))) n]))
+                      (.go (SetClosure. 1)))))))

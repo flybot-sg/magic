@@ -2258,7 +2258,13 @@
                     (recur (assoc ast :target (:expr target)) cmplrs)
                     (and (= :instance-field (:op target))
                          (fieldinfos-set field))
-                    (compile-instance-field-set! ast cmplrs (il/ldarg-0) field (volatile? field))
+                    ;; a field named as a local has no target object: it's this
+                    (compile-instance-field-set!
+                     ast cmplrs
+                     (if-let [object (:target target)]
+                       (compile object cmplrs)
+                       (il/ldarg-0))
+                     field (volatile? field))
                     (and (= :local (:op target))
                          (= :field (:local target))
                          (field-map (-> target :name str)))
