@@ -63,6 +63,10 @@ Reference the issue with `Closes #<n>` in the description so GitHub closes it wh
 
 A PR with a user-facing change adds an entry to the `## Unreleased` section of [CHANGELOG.md](./CHANGELOG.md), in the same PR, while the context is fresh. Describe the change as a user experiences it, the old symptom and the new behavior rather than the implementation, in one or two sentences ending with the issue link; match the style of the released sections. Internal refactors and test-only changes need no entry. At release time the section becomes the new version heading and gets an editing pass, so entries need to be accurate, not polished.
 
+### Clojure divergences
+
+If a PR changes how MAGIC's behavior compares with JVM Clojure or ClojureCLR, update [docs/clojure-divergences.md](./docs/clojure-divergences.md).
+
 ### Before opening one
 
 Run the local gate first; CI runs the same drift check and tests:
