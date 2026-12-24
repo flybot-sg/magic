@@ -802,7 +802,7 @@
 
 (defn dynamic-instance-method-compiler
   [{:keys [args] :as ast} compilers]
-  (if (<= (count args) (count callsite-instance-method-types))
+  (if (< (count args) (count callsite-instance-method-types))
     (cached-dynamic-instance-method-compiler ast compilers)
     (fallback-dynamic-method-compiler ast compilers)))
 
@@ -877,7 +877,8 @@
 (defn dynamic-constructor-compiler
   "Symbolic bytecode for dynamic constructors"
   [{:keys [type args] :as ast} compilers]
-  (if *legacy-dynamic-callsites*
+  (if (or *legacy-dynamic-callsites*
+          (> (count args) (count callsite-constructor-types)))
     [(load-constant type)
      (prepare-array args compilers)
      (il/call (interop/method Magic.Dispatch "InvokeConstructor" Type |System.Object[]|))
