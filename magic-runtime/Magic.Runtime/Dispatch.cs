@@ -104,7 +104,11 @@ namespace Magic
 
         public static object InvokeConstructor(Type t, object[] args)
         {
-            return Activator.CreateInstance(t, args);
+            var ctor = BindToConstructor(t, args);
+            if (ctor != null)
+                return InvokeUnwrappingExceptions(ctor, null, args);
+            var argTypes = args.Select(a => a == null ? "null" : a.GetType().ToString()).ToArray();
+            throw new ArgumentException($"Could not invoke constructor `{t}` with types {String.Join(", ", argTypes)}.");
         }
     }
 }

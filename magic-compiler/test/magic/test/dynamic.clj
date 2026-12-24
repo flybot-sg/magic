@@ -18,6 +18,54 @@
     "llo" (.Substring (identity "hello") 2.5 3.2)
     "llo" (.Substring (identity "hello") (int 2) (int 3))))
 
+;; the generated call sites take up to 19 arguments; a call with more goes through
+;; Magic.Dispatch
+
+(deftest method-invocation-with-many-arguments
+  (are [n]
+       (= (range n)
+          (let [iface (gensym "IManyArgs")
+                type (gensym "ManyArgs")
+                params (repeatedly n #(gensym "p"))]
+            (m/eval `(do (definterface ~iface (~'args [~@params]))
+                         (deftype ~type []
+                           ~iface
+                           (~'args [~'_ ~@params] (list ~@params)))
+                         (.args (identity (new ~type)) ~@(range n))))))
+    19
+    20
+    21))
+
+(deftest constructor-with-many-arguments
+  (are [n]
+       (= ["a" 7]
+          (let [type (gensym "ManyFields")
+                fields (repeatedly (- n 2) #(gensym "f"))]
+            (m/eval `(do (deftype ~type [~(with-meta 's {:tag 'String})
+                                         ~(with-meta 'i {:tag 'int})
+                                         ~@fields])
+                         ;; IComparable hides that "a" is a String, so the
+                         ;; constructor is only found at run time
+                         (let [x# (new ~type
+                                       ~(with-meta `(identity "a") {:tag 'System.IComparable})
+                                       (identity 7)
+                                       ~@(repeat (- n 2) `(identity nil)))]
+                           [(.-s x#) (.-i x#)])))))
+    19
+    20
+    21))
+
+(deftest constructor-with-wrong-argument-count
+  (are [n]
+       (= [ArgumentException
+           (str "Could not invoke constructor `System.String` with types "
+                (apply str (interpose ", " (repeat n "System.Int64"))) ".")]
+          (try (m/eval `(new String ~@(repeat n `(identity 1))))
+               (catch Exception e [(type e) (.Message e)])))
+    19
+    20
+    21))
+
 (deftest field-read
   (are [expected expr] (= expected expr)
     nil (let [xx (identity (System.Security.Cryptography.CspParameters.))]
