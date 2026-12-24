@@ -29,6 +29,29 @@
     -1 (let [xx (identity (System.Security.Cryptography.CspParameters.))]
          (.-KeyNumber xx))))
 
+(deftest dynamic-field-read-skips-same-named-method
+  (are [expected form] (= expected (m/eval form))
+    "field" '(do (definterface IReadFieldA (a []))
+                 (deftype ReadFieldA [a]
+                   IReadFieldA
+                   (a [_] "method"))
+                 (.-a (identity (ReadFieldA. "field"))))
+    ;; a record's own meta()
+    20 '(do (defrecord ReadFieldMeta [count meta])
+            (.-meta (identity (->ReadFieldMeta 10 20))))))
+
+(deftest dynamic-field-reads-property
+  (is (= 3 (.-Length (identity "abc")))))
+
+(deftest dynamic-field-read-without-field-or-property
+  (are [message expr]
+       (= [ArgumentException message]
+          (try expr (catch Exception e [(type e) (.Message e)])))
+    ;; only a method
+    "Could not read field or property `GetHashCode` on target abc." (.-GetHashCode (identity "abc"))
+    "Could not read field or property `Nope` on target abc." (.-Nope (identity "abc"))
+    "Could not read field or property `Length` on target null." (.-Length (identity nil))))
+
 (deftest field-set
   (is
    (= "Hello!"

@@ -264,4 +264,46 @@ namespace Magic
             throw new ArgumentException($"Could not invoke zero arity member `{MemberName}` on target {(o == null ? "null" : o.ToString())}.");
         }
     }
+
+    // (.-name o)
+    public class CallSiteFieldOrProperty
+    {
+        string MemberName;
+        CallSiteCache01 cache;
+
+        public CallSiteFieldOrProperty(string memberName)
+        {
+            MemberName = memberName;
+            cache = new CallSiteCache01();
+        }
+
+        public object Invoke(object o)
+        {
+            if(cache.TryGet(o, out var result))
+                return result(o);
+
+            CallsiteFunc<object, object> f = null;
+
+            var oType = o == null ? typeof(Object) : o.GetType();
+            var field = oType.GetField(MemberName);
+            if (field != null)
+            {
+                f = DelegateHelpers.GetZeroArityDelegate(field);
+            }
+            else
+            {
+                var property = oType.GetProperty(MemberName);
+                if (property != null)
+                {
+                    f = DelegateHelpers.GetZeroArityDelegate(property);
+                }
+            }
+            if(f != null)
+            {
+                cache.CacheMethod(o, f);
+                return f(o);
+            }
+            throw new ArgumentException($"Could not read field or property `{MemberName}` on target {(o == null ? "null" : o.ToString())}.");
+        }
+    }
 }

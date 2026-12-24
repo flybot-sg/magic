@@ -230,7 +230,8 @@ namespace Magic.Unity
                 if (i.OpCode == OpCodes.Stsfld)
                 {
                     var field = i.Operand as FieldReference;
-                    if (field.FieldType.FullName.StartsWith("Magic.CallSiteZeroArityMember"))
+                    var readsFieldOrProperty = field.FieldType.FullName == "Magic.CallSiteFieldOrProperty";
+                    if (readsFieldOrProperty || field.FieldType.FullName.StartsWith("Magic.CallSiteZeroArityMember"))
                     {
                         var ldstrInstruction = i.Previous.Previous;
                         if (ldstrInstruction.OpCode != OpCodes.Ldstr)
@@ -238,12 +239,16 @@ namespace Magic.Unity
                             throw new BytecodeAssumptionViolatedException($"Could not find name of callsite target member, MAGIC's bytecode patterns may have changed. (expected ldstr at {ldstrInstruction.Offset}, got {ldstrInstruction})");
                         }
                         var name = ldstrInstruction.Operand as string;
-                        DynamicCallSites.Add(new DynamicCallSiteInfo
+                        // (.-name o) never calls a method, only a property's getter
+                        if (!readsFieldOrProperty)
                         {
-                            name = name,
-                            arity = 0,
-                            isStatic = false
-                        });
+                            DynamicCallSites.Add(new DynamicCallSiteInfo
+                            {
+                                name = name,
+                                arity = 0,
+                                isStatic = false
+                            });
+                        }
                         DynamicCallSites.Add(new DynamicCallSiteInfo
                         {
                             name = $"get_{name}",

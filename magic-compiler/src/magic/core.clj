@@ -847,32 +847,39 @@
       (dynamic-instance-method-compiler ast compilers)
       (dynamic-static-method-compiler ast compilers))))
 
-(defn dynamic-zero-arity-compiler
-  "Symbolic bytecode for dynamic fields"
-  [{:keys [:m-or-f target]} compilers]
+(defn- compile-dynamic-member-read
+  "Symbolic bytecode for reading member-name on an untyped target through a
+   callsite-type"
+  [callsite-type member-name target compilers]
   (if *legacy-dynamic-callsites*
     [(compile target compilers)
-     (load-constant (str m-or-f))
+     (load-constant (str member-name))
      (il/call (interop/method Magic.Dispatch "InvokeZeroArityMember" Object String))]
-    (let [callsite-name (u/gensym (str "<callsite>" m-or-f))
-          callsite-field (il/field Magic.CallSiteZeroArityMember callsite-name internal-static-field [[ThreadStaticAttribute]])
+    (let [callsite-name (u/gensym (str "<callsite>" member-name))
+          callsite-field (il/field callsite-type callsite-name internal-static-field [[ThreadStaticAttribute]])
           skip-label (il/label)]
       [(il/ldsfld callsite-field)
        (il/ldnull)
        (il/ceq)
        (il/brfalse skip-label)
-       (load-constant (str m-or-f))
-       (il/newobj (first (.GetConstructors Magic.CallSiteZeroArityMember)))
+       (load-constant (str member-name))
+       (il/newobj (first (.GetConstructors ^Type callsite-type)))
        (il/stsfld callsite-field)
        skip-label
        (il/ldsfld callsite-field)
        (compile target compilers)
-       (il/callvirt (interop/method Magic.CallSiteZeroArityMember "Invoke" Object))])))
+       (il/callvirt (interop/method callsite-type "Invoke" Object))])))
+
+(defn dynamic-zero-arity-compiler
+  "Symbolic bytecode for an untyped (.foo x) or (. x (foo))"
+  [{:keys [m-or-f target]} compilers]
+  (compile-dynamic-member-read Magic.CallSiteZeroArityMember m-or-f target compilers))
 
 (defn dynamic-field-compiler
-  "Symbolic bytecode for dynamic fields"
-  [{:keys [field target] :as ast} compilers]
-  (dynamic-zero-arity-compiler (assoc ast :m-or-f field) compilers))
+  "Symbolic bytecode for an untyped (.-foo x). Only the legacy path can call a
+   method."
+  [{:keys [field target]} compilers]
+  (compile-dynamic-member-read Magic.CallSiteFieldOrProperty field target compilers))
 
 (defn dynamic-constructor-compiler
   "Symbolic bytecode for dynamic constructors"
