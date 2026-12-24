@@ -84,13 +84,15 @@ namespace Magic
             return ctor;
         }
 
+        static string TypeNames(object[] args)
+            => String.Join(", ", args.Select(a => a == null ? "null" : a.GetType().ToString()));
+
         public static object InvokeInstanceMethod(object o, string name, object[] args)
         {
             var method = BindToMethod(BindingFlags.Public | BindingFlags.Instance, o == null ? typeof(object) : o.GetType(), name, args);
             if (method != null)
                 return InvokeUnwrappingExceptions(method, o, args);
-            var argsString = args.Select(a => a.ToString()).ToArray();
-            throw new Exception($"Could not invoke instance member method `{name}` on target {o.ToString()} ({o.GetType()}) with argument types { String.Join(", ", argsString) }.");
+            throw new ArgumentException($"Could not invoke instance member method `{name}` on target {o.ToString()} ({o.GetType()}) with argument types {TypeNames(args)}.");
         }
 
         public static object InvokeStaticMethod(object t, string name, object[] args)
@@ -98,8 +100,7 @@ namespace Magic
             var method = BindToMethod(BindingFlags.Public | BindingFlags.Static, (Type)t, name, args);
             if (method != null)
                 return InvokeUnwrappingExceptions(method, null, args);
-            var argsString = args.Select(a => a.ToString()).ToArray();
-            throw new Exception($"Could not invoke static member method `{name}` on target {t} with argument types { String.Join(", ", argsString) }.");
+            throw new ArgumentException($"Could not invoke static method `{name}` on type {t} with argument types {TypeNames(args)}.");
         }
 
         public static object InvokeConstructor(Type t, object[] args)

@@ -25,6 +25,20 @@
     [2 2.5 3] '(mapv (fn [x] (Math/Max x (identity 2))) [1 2.5 3])
     ["a" "" "b"] '(mapv (fn [x] (str (new System.Text.StringBuilder x))) ["a" 16 "b"])))
 
+(defn- error-of [form]
+  (try (m/eval form)
+       (catch Exception e [(type e) (.Message e)])))
+
+(deftest method-without-a-match
+  (are [message form]
+       (= (repeat 2 [ArgumentException message])
+          (for [legacy? [false true]]
+            (binding [flags/*legacy-dynamic-callsites* legacy?] (error-of form))))
+    "Could not invoke instance member method `nope` on target 5 (System.Int64) with argument types System.Int64, System.Int64, System.String."
+    '(.nope (identity 5) 1 2 "a")
+    "Could not invoke static method `Max` on type System.Math with argument types System.Int64, System.Int64, System.String."
+    '(Math/Max (identity 1) (identity 2) (identity "a"))))
+
 (deftest static-method-without-arguments-or-a-match
   (is (= "Could not find static method nope with args [] for type System.Math while analyzing form (. Math (nope))"
          (compile-error-cause '(. Math (nope))))))
