@@ -62,10 +62,20 @@ Findings, measured divergences, history, `integrated`'s usage and the options: [
    - `defmacro` expands to `(. (var x) (setMacro))`, so every `.clj.dll` that defines a macro references the new class, the stdlib in `magic-unity/Runtime/magic/` included.
    - To do: refresh Unity's `Magic.Runtime.dll` in the same release. Without it players fail too, not just the Editor compiler as after step 2.
    - Tests (`dynamic.clj`): `zero-arity-method-call`, `zero-arity-method-call-without-method` (property-only and field-only, known and unknown type; missing; null target).
-4. **Compile time doesn't separate static and instance methods** (§6.5). `magic-compiler/src/magic/analyzer/analyze_host_forms.clj:162-167` (`GetMethods()` without flags). Filter by instance or static. Test: `(.S x)` with `S` static and `(. System.Object GetHashCode)` give compile errors instead of invalid IL.
+4. **Done: compile time didn't separate static and instance methods** (§6.5).
+   - Done: `analyze-host-interop` and `analyze-host-call` (`analyze_host_forms.clj`) match only static methods for a static target and only instance methods, interfaces' included, for an instance target. So does `(Type/foo)` on a type defined in the same form.
+   - A static call is a compile error when no static method has that name, or when it has no arguments and no zero-arg overload. Otherwise an unresolved overload stays dynamic, now also when the only static method takes another number of arguments: `(String/IsNullOrEmpty "a" "b")` ignored `"b"`, now it throws.
+   - An instance call with an argument list still compiles and throws at run time, as in step 3.
+   - `clojure.string.clj.dll` changed too: without the static `Regex.Split`, `(.Split re s limit)` in `split` resolves at compile time.
+   - `integrated`'s `:build` (HEAD 8016c463ac, 216 DLLs) is byte-identical with and without this step.
+   - Left for step 5, the run-time call sites: `(.IsNullOrEmpty "abc" "x")` throws `IndexOutOfRangeException`, and `(Object/Equals 1)` binds the instance `Equals` and throws `TargetInvocationException`.
+   - Tests (`interop.clj`): `static-target-without-static-method`, `instance-target-with-only-static-method`, `static-method-with-wrong-argument-count`, `static-and-instance-methods-resolve`.
 5. **Runtime doesn't separate static and instance members** (§6.5). `magic-runtime/Magic.Runtime/Callsite.cs:244-258` (default binding flags). Filter instance only. Test: untyped `(.S x)` gives a clear error instead of `IndexOutOfRangeException`.
-6. **Compile-time and runtime orders differ** (§6.1). Replace `analyze_host_forms.clj:84-92` (`.-foo`) and `:168-179` (`.foo`), `Callsite.cs:201-213` (`CallSiteSetMember`) and `:244-258` (`CallSiteZeroArityMember`), and `magic-runtime/Magic.Runtime/Dispatch.cs:26-63` (legacy) with the shared resolver.
+   - Calls with arguments have the same bug: `Dispatch.BindToMethod` (`Dispatch.cs:65-67`) calls `GetMethods()` without its `bindingFlags`. The generated `CallsiteStaticMethodNN` classes pass `Instance` instead of `Static`, so fix that template before applying the flags, then run `bb dev-callsites`.
+   - Static lookup must still find inherited methods, such as `(String/ReferenceEquals a b)`: `GetMethods` with `Static` needs `FlattenHierarchy`.
+6. **Compile-time and runtime orders differ** (§6.1). Replace `analyze_host_forms.clj:88-96` (`.-foo`) and `:173-184` (`.foo`), `Callsite.cs:201-213` (`CallSiteSetMember`) and `:244-258` (`CallSiteZeroArityMember`), and `magic-runtime/Magic.Runtime/Dispatch.cs:26-63` (legacy) with the shared resolver.
    - Test: inside a `deftype` with field `^:unsynchronized-mutable a` and a same-named interface method, `(set! (. this a) v)` errors, and `(set! a v)` and `(set! (.-a this) v)` write the field; the same with a protocol method `a`. Needs step 1's raise.
+   - The resolver should skip properties with no public getter (for reads) or with index parameters. Today an untyped `.foo` or `.-foo` throws `NullReferenceException` on a write-only property and `TargetInvocationException` on an indexed one (`(.-Chars (identity "abc"))`), instead of the call site's "Could not …" error.
    - Open: move `Dispatch.cs`'s legacy entry points (`SetMember`, `InvokeZeroArityMember`, `InvokeInstanceMethod`, `InvokeStaticMethod`, `InvokeConstructor`) onto the resolver, or delete them? They run only when `*legacy-dynamic-callsites*` (`magic-compiler/src/magic/flags.clj:22`, default false) is bound true. Nothing in the repo or `integrated`'s `magic.edn` binds it, and no committed `.clj.dll` calls them: `magic.core.clj.dll` holds two of the names only as string literals in the compiler's own legacy branch (byte search). The rest of `Dispatch` stays: every generated call site calls `Dispatch.BindToMethod` or `BindToConstructor`. Deleting them also means deleting the flag and its branches in `core.clj` (`fallback-dynamic-method-compiler`, `dynamic-zero-arity-compiler`, the constructor and `set!` paths).
 7. **Records' `.count` differs from JVM.**
    - Known type: `.count` on a record with a `count` field returns the field, because the merge order puts the field over the interface method.
@@ -78,6 +88,13 @@ Findings, measured divergences, history, `integrated`'s usage and the options: [
 10. **The reverse shape resolves to the base field** (§2, base field `bar` / subclass property `bar`). After C lands, decide whether the more-derived declaration should win between a field and a property, with field-first when both are declared on the same type.
 11. **Done, on `develop`: `set!` inside a `deftype` wrote `this` when the target was another instance of the type** (§6.7).
     - Not fixed: the bare `(fn [] (set! n v))` in a method. Tracked in #311.
+
+## Follow-ups
+
+Bugs found on the way that no step covers.
+
+- **An unresolved call on a value type gives invalid IL.** `(. 5 (Nope))` and `(. (Guid/Empty) (NewGuid))` throw `InvalidProgramException` instead of the "Could not invoke …" `ArgumentException`: `cached-dynamic-instance-method-compiler` (`core.clj`) doesn't box the target. With the type unknown the target is already boxed, so the call site is reached.
+- **A static call with the wrong number of arguments gives invalid IL when the type is defined in the same form**, such as `(let [] (defrecord R [x]) (R/Equals 1))`. The `:maybe-host-form` branch of `analyze-host-call` (`analyze_host_forms.clj`) takes the first static method with the name and ignores the arguments.
 
 ## Appendix
 

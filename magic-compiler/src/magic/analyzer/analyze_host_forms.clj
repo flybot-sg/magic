@@ -12,15 +12,23 @@
   (:import [System.Reflection BindingFlags]
            [System.Reflection.Emit TypeBuilder]))
 
-(defn get-all-methods
-  ([t] (when t
-         (into #{}
-               (concat
-                (.GetMethods t)
-                (mapcat get-all-methods (.GetInterfaces t))
-                (when-let [base (.BaseType t)]
-                  (get-all-methods base))))))
-  ([t name] (->> t get-all-methods (filter #(= name (.Name %))))))
+(def public-instance (enum-or BindingFlags/Instance BindingFlags/Public))
+(def public-static (enum-or BindingFlags/Static BindingFlags/Public))
+(def public-instance-static (enum-or BindingFlags/Instance BindingFlags/Static BindingFlags/Public))
+
+(defn get-methods
+  "The public static or instance methods of t and its base types. Instance
+   methods include those of its interfaces."
+  ([t static?]
+   (when t
+     (into #{}
+           (concat
+            (.GetMethods t (if static? public-static public-instance))
+            (when-not static?
+              (mapcat #(get-methods % false) (.GetInterfaces t)))
+            (get-methods (.BaseType t) static?)))))
+  ([t name static?]
+   (filter #(= name (.Name %)) (get-methods t static?))))
 
 (defn get-all-properties
   ([t binding-flags]
@@ -29,10 +37,6 @@
              (mapcat #(.GetProperties % binding-flags) (.GetInterfaces t)))))
   ([t name binding-flags]
    (->> (get-all-properties t binding-flags) (filter #(= name (.Name %))))))
-
-(def public-instance (enum-or BindingFlags/Instance BindingFlags/Public))
-(def public-static (enum-or BindingFlags/Static BindingFlags/Public))
-(def public-instance-static (enum-or BindingFlags/Instance BindingFlags/Static BindingFlags/Public))
 
 (defn ensure-class [c form]
   (or 
@@ -160,8 +164,9 @@
             static? (= :class (:type target))
             binding-flags (if static? public-static public-instance)
             all-methods (when target-type
-                          (concat (.GetMethods target-type)
-                                  (mapcat #(.GetMethods %) (.GetInterfaces target-type))))
+                          (concat (.GetMethods target-type binding-flags)
+                                  (when-not static?
+                                    (mapcat #(.GetMethods % binding-flags) (.GetInterfaces target-type)))))
             relevant-methods (->> all-methods
                                   (filter #(= (.Name %) m-or-f))
                                   (filter #(empty? (.GetParameters %))))
@@ -206,11 +211,13 @@
     (let [{:keys [class field]} (:fn ast)
           resolved-type (types/resolve class)
           field (str field)
-          method (when resolved-type (->> resolved-type .GetMethods (filter #(= field (.Name %))) first))]
-      (if method
-        (merge ast {:op :static-method
-                    :method method})
-        ast))
+          method (when resolved-type (first (get-methods resolved-type field true)))]
+      (cond
+        method        (merge ast {:op :static-method
+                                  :method method})
+        resolved-type (error ::errors/missing-static-method
+                             (assoc ast :method field :target {:val resolved-type}))
+        :else         ast))
     (= :host-call op)
     (if (re-find #"\[" (str method))
       (throw (ex-info "Generic support disabled" {}))
@@ -221,22 +228,26 @@
         (if target-type
           (let [method (munge method)
                 candidates (filter #(= (.Name %) (str method))
-                                   (.GetMethods target-type))
-                candidates' (filter #(= (.Name %) (str method))
-                                    (get-all-methods target-type))]
+                                   (.GetMethods target-type (if static? public-static public-instance)))
+                candidates' (get-methods target-type (str method) static?)]
             (merge ast
                    {:op (if static?
                           :static-method
                           :instance-method)}
-                   (if-let [meth (if (and (= 1 (count candidates)) static?)
+                   (if-let [meth (if (and static?
+                                          (= 1 (count candidates))
+                                          (= (count args) (count (.GetParameters (first candidates)))))
                                    (first candidates)
                                    (select-method candidates (map ast-type args)))]
                      {:method meth}
                      (if-let [best-method (select-method candidates' (map ast-type args))]
                        {:method best-method}
-                       {:op (if static? 
-                              :dynamic-static-method
-                              :dynamic-instance-method)}))))
+                       (cond
+                         (not static?)            {:op :dynamic-instance-method}
+                         ;; with no arguments, run time has no more to go on
+                         (or (empty? candidates')
+                             (empty? args))       (error ::errors/missing-static-method ast)
+                         :else                    {:op :dynamic-static-method})))))
           (merge ast
                  {:op (if static?
                         :dynamic-static-method

@@ -14,6 +14,7 @@
 - `set!` works on a type-hinted target such as `(set! ^long n 5)`. Inside a `deftype` method, `(set! (.-n ^T other) 9)` writes to `other` instead of `this`, and `(set! (.-n this) 9)` works in a closure - [#308](https://github.com/flybot-sg/magic/issues/308).
 - **Breaking:** an untyped `(.-foo x)` reads a field, else a property, and throws `ArgumentException` if there is neither. Before, it called a zero-argument method named `foo`, even when `x` had a field `foo`, so `.-meta` on a record with a `meta` field returned the record's metadata.
 - **Breaking:** `(. x (foo))` only calls a method, as on Clojure JVM, and throws `ArgumentException` if there is none. Before, it read a field or property named `foo` when the compiler found no such method.
+- **Breaking:** a static target only matches static methods, and an instance target only instance methods. `(. Object GetHashCode)` and `(.NewGuid (Guid/Empty))` are compile errors instead of failing with `InvalidProgramException`. So is a call to a static method that doesn't exist, such as `(String/Nope 1)`, as on Clojure JVM. Before, it threw `ArgumentException` when it ran. `(String/IsNullOrEmpty "a" "b")` throws `ArgumentException` instead of ignoring the extra argument.
 
 ### Runtime
 - `Clojure.dll` and `Magic.Runtime.dll` target .NET Framework 4.8 instead of 4.7.1, so `nos` needs Mono 6.x - [#258](https://github.com/flybot-sg/magic/issues/258).
@@ -35,6 +36,7 @@
 
 ### Stdlib
 - `clojure.core` has Clojure 1.11's `abs`, `NaN?`, `infinite?`, `parse-long`, `parse-double`, `parse-boolean`, `parse-uuid`, `random-uuid`, `update-vals`, `update-keys` and `iteration` - [#270](https://github.com/flybot-sg/magic/issues/270).
+- `clojure.string/split` truncates a fractional limit, as on Clojure JVM: `2.7` gives at most 2 parts. Before, it rounded to 3. A BigInt, ratio or BigDecimal limit works instead of throwing `ArgumentException`.
 
 ## v0.14.0 - 2026-12-01
 

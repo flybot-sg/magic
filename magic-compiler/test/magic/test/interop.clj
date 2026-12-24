@@ -1,5 +1,6 @@
 (ns magic.test.interop
   (:require [clojure.test :refer [deftest is are]]
+            [magic.analyzer :as ana]
             [magic.api :as m]
             [magic.test.common :refer [compile-error-cause]]))
 
@@ -90,6 +91,68 @@
 
 (deftest generic-type-over-another-assemblys-array-resolves
   (is (= 0 (m/eval '(.Count (|System.Collections.Generic.List`1[clojure.lang.Keyword[]]|.))))))
+
+(deftest static-target-without-static-method
+  (are [message form] (= message (compile-error-cause form))
+    ;; only an instance method, as (. Type foo) and (. Type (foo))
+    "Could not find static method, field, or property GetHashCode for type System.Object while analyzing form (. System.Object GetHashCode)"
+    '(. System.Object GetHashCode)
+    "Could not find static method, field, or property GetHashCode for type System.Object while analyzing form (System.Object/GetHashCode)"
+    '(System.Object/GetHashCode)
+    "Could not find static method GetHashCode with args [] for type System.Object while analyzing form (. System.Object (GetHashCode))"
+    '(. System.Object (GetHashCode))
+    "Could not find static method Trim with args [] for type System.String while analyzing form (. String (Trim))"
+    '(. String (Trim))
+    "Could not find static method Substring with args [System.Int64] for type System.String while analyzing form (. String (Substring 1))"
+    '(. String (Substring 1))
+    ;; no method at all
+    "Could not find static method Nope with args [] for type System.String while analyzing form (. String (Nope))"
+    '(. String (Nope))
+    "Could not find static method Nope with args [System.Int64] for type System.String while analyzing form (String/Nope 1)"
+    '(String/Nope 1)
+    ;; a static method, but not with zero parameters
+    "Could not find static method IsNullOrEmpty with args [] for type System.String while analyzing form (. String (IsNullOrEmpty))"
+    '(. String (IsNullOrEmpty))
+    ;; a type defined in the same form, so unknown when the call is parsed
+    "Could not find static method ToString with args [] for type user.StaticTargetA while analyzing form (StaticTargetA/ToString)"
+    '(let [] (deftype StaticTargetA []) (StaticTargetA/ToString))
+    "Could not find static method Nope with args [System.Int64] for type user.StaticTargetB while analyzing form (StaticTargetB/Nope 1)"
+    '(let [] (deftype StaticTargetB []) (StaticTargetB/Nope 1))))
+
+(deftest instance-target-with-only-static-method
+  (is (= "Could not find instance method, field, or property NewGuid for type System.Guid while analyzing form (.NewGuid (System.Guid/Empty))"
+         (compile-error-cause '(.NewGuid (System.Guid/Empty)))))
+  ;; a call with an argument list is left to run time
+  (are [form] (= :dynamic-instance-method (:op (ana/analyze form)))
+    '(. (System.Guid/Empty) (NewGuid))
+    '(.IsNullOrEmpty "abc" "x")))
+
+(deftest static-method-with-wrong-argument-count
+  (is (= [ArgumentException "Could not invoke static method `IsNullOrEmpty` on type System.String with argument types System.String, System.String."]
+         (try (m/eval '(String/IsNullOrEmpty "a" "b"))
+              (catch Exception e [(type e) (.Message e)])))))
+
+(deftest static-and-instance-methods-resolve
+  (are [expected form] (= expected (m/eval form))
+    System.Guid '(type (. System.Guid NewGuid))
+    System.Guid '(type (. System.Guid (NewGuid)))
+    ;; inherited from Object
+    false '(String/ReferenceEquals "a" "b")
+    ;; the overload depends on the argument's run-time type
+    3 '(Math/Abs (identity -3))
+    "ABC" '(.ToUpperInvariant "abc")
+    ;; (.foo Type) targets the System.Type object
+    "String" '(.get_Name String)
+    true '(.IsSubclassOf String Object)
+    ;; declared by an interface that the target's interface extends
+    2 '(. ^clojure.lang.IPersistentVector [1 2] (count))
+    ;; inside a deftype's own method, before the type is built
+    [7 7] '(do (deftype OwnMethodCall []
+                 Object
+                 (GetHashCode [_] 7)
+                 clojure.lang.IDeref
+                 (deref [this] [(.GetHashCode this) (. this (GetHashCode))]))
+               @(OwnMethodCall.))))
 
 (defn- set!-errors
   "The compile errors of form with its value used and unused. A fn body, since
