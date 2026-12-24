@@ -33,6 +33,7 @@
 - A boxed `decimal` cast to an integer truncates exactly. Before, a cast to `long` went through a double: `(long (identity (Decimal/Parse "9007199254740993")))` gave `9007199254740992` - [#296](https://github.com/flybot-sg/magic/issues/296).
 - **Breaking:** a `%` argument in `#()` must be `%`, `%&` or a positive integer such as `%2`, as in Clojure 1.12. `%2.0`, `%1N` and `%01` no longer read - [#285](https://github.com/flybot-sg/magic/issues/285).
 - A call that matches no method or constructor at run time throws `ArgumentException` listing the argument types. Before, a `nil` argument caused a `NullReferenceException`, and a method call with 20 or more arguments threw a plain `Exception` - [#316](https://github.com/flybot-sg/magic/issues/316).
+- A method call with arguments, resolved at run time, finds an inherited overloaded static method, such as `(System.Text.UTF8Encoding/GetEncoding (identity "utf-8"))`. Before, it threw `ArgumentException`. On an instance it no longer matches a static method: `(.IsNullOrEmpty (identity "abc") "x")` throws `ArgumentException` instead of `IndexOutOfRangeException` - [#312](https://github.com/flybot-sg/magic/issues/312).
 
 ### Stdlib
 - `clojure.core` has Clojure 1.11's `abs`, `NaN?`, `infinite?`, `parse-long`, `parse-double`, `parse-boolean`, `parse-uuid`, `random-uuid`, `update-vals`, `update-keys` and `iteration` - [#270](https://github.com/flybot-sg/magic/issues/270).

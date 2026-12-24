@@ -62,14 +62,26 @@ namespace Magic
             throw new Exception($"Could not invoke zero arity member `{name}` on target {(o == null ? "null" : o.ToString())}.");
         }
 
+        internal const BindingFlags InstanceMembers = BindingFlags.Public | BindingFlags.Instance;
+
         internal static MethodBase BindToMethod(BindingFlags bindingFlags, Type t, string name, object[] args)
         {
-            var methods = t.GetMethods().Where(m => m.Name == name).ToArray();
+            var methods = t.GetMethods(bindingFlags).Where(m => m.Name == name).ToArray();
             Object state;
             MethodBase method;
             method = null;
             if (methods.Length > 0)
                 method = Binder.Shared.BindToMethod(bindingFlags, methods, ref args, null, null, null, out state);
+            return method;
+        }
+
+        // walks the base types instead of passing FlattenHierarchy, which also returns
+        // the methods a subclass hides and can make the binder's choice ambiguous
+        internal static MethodBase BindToStaticMethod(Type t, string name, object[] args)
+        {
+            MethodBase method = null;
+            for (var type = t; type != null && method == null; type = type.BaseType)
+                method = BindToMethod(BindingFlags.Public | BindingFlags.Static, type, name, args);
             return method;
         }
 
@@ -90,7 +102,7 @@ namespace Magic
 
         public static object InvokeInstanceMethod(object o, string name, object[] args)
         {
-            var method = BindToMethod(BindingFlags.Public | BindingFlags.Instance, o == null ? typeof(object) : o.GetType(), name, args);
+            var method = BindToMethod(InstanceMembers, o == null ? typeof(object) : o.GetType(), name, args);
             if (method != null)
                 return InvokeUnwrappingExceptions(method, o, args);
             throw new ArgumentException($"Could not invoke instance member method `{name}` on target {o.ToString()} ({o.GetType()}) with argument types {TypeNames(args)}.");
@@ -98,7 +110,7 @@ namespace Magic
 
         public static object InvokeStaticMethod(object t, string name, object[] args)
         {
-            var method = BindToMethod(BindingFlags.Public | BindingFlags.Static, (Type)t, name, args);
+            var method = BindToStaticMethod((Type)t, name, args);
             if (method != null)
                 return InvokeUnwrappingExceptions(method, null, args);
             throw new ArgumentException($"Could not invoke static method `{name}` on type {t} with argument types {TypeNames(args)}.");
