@@ -13,6 +13,7 @@
 - **Breaking:** `set!` on a method, an immutable local or a missing member is a compile error, and on an untyped `(.-foo x)` it writes the member. Before, it did nothing, or failed with `InvalidProgramException` if its value was used - [#308](https://github.com/flybot-sg/magic/issues/308).
 - `set!` works on a type-hinted target such as `(set! ^long n 5)`. Inside a `deftype` method, `(set! (.-n ^T other) 9)` writes to `other` instead of `this`, and `(set! (.-n this) 9)` works in a closure - [#308](https://github.com/flybot-sg/magic/issues/308).
 - **Breaking:** an untyped `(.-foo x)` reads a field, else a property, and throws `ArgumentException` if there is neither. Before, it called a zero-argument method named `foo`, even when `x` had a field `foo`, so `.-meta` on a record with a `meta` field returned the record's metadata.
+- **Breaking:** `(. x (foo))` only calls a method, as on Clojure JVM, and throws `ArgumentException` if there is none. Before, it read a field or property named `foo` when the compiler found no such method.
 
 ### Runtime
 - `Clojure.dll` and `Magic.Runtime.dll` target .NET Framework 4.8 instead of 4.7.1, so `nos` needs Mono 6.x - [#258](https://github.com/flybot-sg/magic/issues/258).

@@ -33,6 +33,7 @@ Other differences:
 ## 2. Divergences, measured
 
 Results below are from running each form; "known" and "unknown" are MAGIC with and without the type known at compile time.
+The MAGIC columns, here and in §1, show the behaviour before the plan's fixes.
 
 | Example | JVM | ClojureCLR | MAGIC known | MAGIC unknown |
 |---|---|---|---|---|
@@ -101,12 +102,12 @@ Two latent hazards:
 ## 6. Bugs in MAGIC, whichever order you choose
 
 1. The known-type and unknown-type orders differ.
-2. `.-foo` is ignored at runtime: an untyped `.-foo` compiles to the same call site as `.foo` (`core.clj:872`).
-3. `(. x (foo))` falls back to the call site that also reads fields and properties (`core.clj:768`).
-4. `set!-compiler` (`core.clj:1316`) emits nothing for a method target, a static-method target, an untyped `.-foo` target, or a member the analyzer couldn't find. In the last case the analyzer's "Could not find instance method, field, or property" error is lost: `typed-pass*` (`typed_passes.clj:343`) stores it in the AST node, and only compiling that node raises it.
+2. (Fixed, step 2 of the plan.) An untyped `.-foo` ignored the `-` and could call a method.
+3. (Fixed, step 3 of the plan.) `(. x (foo))` could read a field or property.
+4. (Fixed, step 1 of the plan.) `set!` emitted nothing for a method, a missing member or an untyped `.-foo`.
 5. Static members reached through an instance produce invalid IL or an `IndexOutOfRangeException`.
 6. Explicitly implemented interface members resolve when the type is known but not at runtime. Record `count`, `cons` and `assoc` are explicit implementations, so untyped `.count` throws on every record.
-7. (Fixed, step 11 of the plan.) Inside a `deftype`, `set!` on one of the type's own fields writes `this` even when the form names another instance: `deftype-set!-compiler` (`core.clj:2248`) emits `ldarg-0` and never compiles the target.
+7. (Fixed, step 11 of the plan.) Inside a `deftype`, `set!` on another instance's field wrote `this`.
 
 ## 7. Options
 

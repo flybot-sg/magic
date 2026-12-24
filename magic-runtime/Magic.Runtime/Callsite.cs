@@ -265,6 +265,36 @@ namespace Magic
         }
     }
 
+    // (. o (name))
+    // the template generates the other arities, from 01
+    public class CallsiteInstanceMethod00
+    {
+        string MemberName;
+        CallSiteCache01 cache;
+
+        public CallsiteInstanceMethod00(string memberName)
+        {
+            MemberName = memberName;
+            cache = new CallSiteCache01();
+        }
+
+        public object Invoke(object o)
+        {
+            if(cache.TryGet(o, out var result))
+                return result(o);
+
+            var oType = o == null ? typeof(Object) : o.GetType();
+            var method = oType.GetMethod(MemberName, Type.EmptyTypes);
+            if (method != null)
+            {
+                var f = DelegateHelpers.GetZeroArityDelegate(method);
+                cache.CacheMethod(o, f);
+                return f(o);
+            }
+            throw new ArgumentException($"Could not invoke zero arity method `{MemberName}` on target {(o == null ? "null" : o.ToString())}.");
+        }
+    }
+
     // (.-name o)
     public class CallSiteFieldOrProperty
     {

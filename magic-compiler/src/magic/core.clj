@@ -661,7 +661,7 @@
   (enum-or FieldAttributes/Assembly FieldAttributes/Static))
 
 (def callsite-instance-method-types
-  [Magic.CallSiteZeroArityMember
+  [Magic.CallsiteInstanceMethod00
    Magic.CallsiteInstanceMethod01
    Magic.CallsiteInstanceMethod02
    Magic.CallsiteInstanceMethod03
@@ -871,7 +871,7 @@
        (il/callvirt (interop/method callsite-type "Invoke" Object))])))
 
 (defn dynamic-zero-arity-compiler
-  "Symbolic bytecode for an untyped (.foo x) or (. x (foo))"
+  "Symbolic bytecode for an untyped (.foo x)"
   [{:keys [m-or-f target]} compilers]
   (compile-dynamic-member-read Magic.CallSiteZeroArityMember m-or-f target compilers))
 

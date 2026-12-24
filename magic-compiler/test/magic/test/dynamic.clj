@@ -52,6 +52,31 @@
     "Could not read field or property `Nope` on target abc." (.-Nope (identity "abc"))
     "Could not read field or property `Length` on target null." (.-Length (identity nil))))
 
+(deftest zero-arity-method-call
+  (are [expected form] (= expected (m/eval form))
+    "ABC" '(. (identity "abc") (ToUpperInvariant))
+    ;; a field of the same name
+    "method" '(do (definterface ICallMethodA (a []))
+                  (deftype CallMethodA [a]
+                    ICallMethodA
+                    (a [_] "method"))
+                  (. (identity (CallMethodA. "field")) (a)))))
+
+(deftest zero-arity-method-call-without-method
+  (are [message expr]
+       (= [ArgumentException message]
+          (try expr (catch Exception e [(type e) (.Message e)])))
+    ;; only a property, type unknown and known
+    "Could not invoke zero arity method `Length` on target abc." (. (identity "abc") (Length))
+    "Could not invoke zero arity method `Length` on target abc." (. "abc" (Length))
+    ;; only a field, type unknown and known
+    "Could not invoke zero arity method `KeyNumber` on target System.Security.Cryptography.CspParameters."
+    (. (identity (System.Security.Cryptography.CspParameters.)) (KeyNumber))
+    "Could not invoke zero arity method `KeyNumber` on target System.Security.Cryptography.CspParameters."
+    (. (System.Security.Cryptography.CspParameters.) (KeyNumber))
+    "Could not invoke zero arity method `Nope` on target abc." (. (identity "abc") (Nope))
+    "Could not invoke zero arity method `Nope` on target null." (. (identity nil) (Nope))))
+
 (deftest field-set
   (is
    (= "Hello!"
