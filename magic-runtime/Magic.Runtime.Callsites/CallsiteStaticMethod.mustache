@@ -22,7 +22,7 @@ namespace Magic
             if(cache.TryGet({{#subscripts}}arg{{.}},{{/subscripts}} out var result))
                 return result({{#subscripts}}arg{{.}},{{/subscripts}});
 
-            var method = Dispatch.BindToMethod(BindingFlags.Public | BindingFlags.Instance, Target, MemberName, new [] { {{#subscripts}}arg{{.}},{{/subscripts}} });
+            var method = Dispatch.BindToStaticMethod(Target, MemberName, new [] { {{#subscripts}}arg{{.}},{{/subscripts}} });
             if (method != null)
             {
                 var f = DelegateHelpers.GetMethodDelegate{{arityPadded}}(method);

@@ -201,12 +201,12 @@ namespace Magic
             CallsiteFunc<object, object, object> f = null;
             
             var oType = o == null ? typeof(Object) : o.GetType();
-            var field = oType.GetField(MemberName);
+            var field = oType.GetField(MemberName, Dispatch.InstanceMembers);
             if (field != null)
             {
                 f = DelegateHelpers.GetSetMemberDelegate(field);
             }
-            var property = oType.GetProperty(MemberName);
+            var property = oType.GetProperty(MemberName, Dispatch.InstanceMembers);
             if (property != null)
             {
                 f = DelegateHelpers.GetSetMemberDelegate(property);
@@ -241,17 +241,17 @@ namespace Magic
             CallsiteFunc<object, object> f = null;
             
             var oType = o == null ? typeof(Object) : o.GetType();
-            var field = oType.GetField(MemberName);
+            var field = oType.GetField(MemberName, Dispatch.InstanceMembers);
             if (field != null)
             {
                 f = DelegateHelpers.GetZeroArityDelegate(field);
             }
-            var property = oType.GetProperty(MemberName);
+            var property = oType.GetProperty(MemberName, Dispatch.InstanceMembers);
             if (property != null)
             {
                 f = DelegateHelpers.GetZeroArityDelegate(property);
             }
-            var method = oType.GetMethod(MemberName, Type.EmptyTypes);
+            var method = oType.GetMethod(MemberName, Dispatch.InstanceMembers, null, Type.EmptyTypes, null);
             if (method != null)
             {
                 f = DelegateHelpers.GetZeroArityDelegate(method);
@@ -284,7 +284,7 @@ namespace Magic
                 return result(o);
 
             var oType = o == null ? typeof(Object) : o.GetType();
-            var method = oType.GetMethod(MemberName, Type.EmptyTypes);
+            var method = oType.GetMethod(MemberName, Dispatch.InstanceMembers, null, Type.EmptyTypes, null);
             if (method != null)
             {
                 var f = DelegateHelpers.GetZeroArityDelegate(method);
@@ -315,14 +315,14 @@ namespace Magic
             CallsiteFunc<object, object> f = null;
 
             var oType = o == null ? typeof(Object) : o.GetType();
-            var field = oType.GetField(MemberName);
+            var field = oType.GetField(MemberName, Dispatch.InstanceMembers);
             if (field != null)
             {
                 f = DelegateHelpers.GetZeroArityDelegate(field);
             }
             else
             {
-                var property = oType.GetProperty(MemberName);
+                var property = oType.GetProperty(MemberName, Dispatch.InstanceMembers);
                 if (property != null)
                 {
                     f = DelegateHelpers.GetZeroArityDelegate(property);

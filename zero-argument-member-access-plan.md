@@ -47,20 +47,18 @@ Findings, measured divergences, history, `integrated`'s usage and the options: [
    - Left for step 6: an untyped `set!` still writes property > field (`CallSiteSetMember`).
    - Tests: `set!-invalid-target` (`interop.clj`), `dynamic-field-set` and `dynamic-set-skips-same-named-method` (`dynamic.clj`).
 2. **Done: untyped `.-foo` called methods** (§6.2).
-   - Done: `dynamic-field-compiler` (`core.clj`) uses a new call site, `CallSiteFieldOrProperty` (`Callsite.cs`): a field, else a property, never a method. Binding flags are unchanged; steps 5 and 6 apply to this class too.
+   - Done: `dynamic-field-compiler` (`core.clj`) uses a new call site, `CallSiteFieldOrProperty` (`Callsite.cs`): a field, else a property, never a method. Step 6 applies to this class too.
    - Reads only. `set!` on an untyped `.-foo` keeps `CallSiteSetMember` until step 6.
-   - The `*legacy-dynamic-callsites*` branch stays on `Dispatch.InvokeZeroArityMember`, so it still calls methods; step 6 decides whether the legacy entry points stay.
+   - The `*legacy-dynamic-callsites*` branch stays on `Dispatch.InvokeZeroArityMember`, so it still calls methods (step 6).
    - Done: Unity's IL2CPP pass (`GenerateGenericWorkaroundMethods.cs`) finds call sites by class name, so it now handles the new class too. Compiled against Unity's DLLs, not run through an IL2CPP build. Step 3's new call site needs the same check.
-   - To do: refresh Unity's `Magic.Runtime.dll` (see the Decisions), which the refreshed Editor compiler needs.
    - Tests (`dynamic.clj`): `dynamic-field-read-skips-same-named-method`, `dynamic-field-reads-property`, `dynamic-field-read-without-field-or-property` (method-only, missing, null target). Field > property was checked once with a throwaway C# assembly; its permanent test is step 8.
 3. **Done: `(. x (foo))` read fields and properties** (§6.3).
-   - Done: slot 0 of `callsite-instance-method-types` (`core.clj`) is a new call site, `CallsiteInstanceMethod00` (`Callsite.cs`), which only calls a zero-arg method. Binding flags are unchanged; steps 5 and 6 apply to this class too.
+   - Done: slot 0 of `callsite-instance-method-types` (`core.clj`) is a new call site, `CallsiteInstanceMethod00` (`Callsite.cs`), which only calls a zero-arg method. Step 6 applies to this class too.
    - With a known type and no such method it still compiles and throws at run time, as a call with arguments does.
    - The `*legacy-dynamic-callsites*` branch already called only methods.
    - Unity's IL2CPP pass needs no change: it matches the `CallsiteInstanceMethod` prefix and reads the arity from `Invoke`. Not run through an IL2CPP build.
    - Counted the sites that reach it over the bootstrap 48, the rest of the stdlib and nostrand's namespaces: 167 (94, 72 and 1), all real methods (`setMacro`, `Flush`, `GetMethod`), so none changes. Harness: `call-harness.clj` with `run-call-*.clj` (`magic-compiler/target/step0/`). `integrated`'s `:build` (HEAD 8016c463ac, 216 DLLs) has 13, all `setMacro`; counting the call sites in its built DLLs gives the same 13.
    - `defmacro` expands to `(. (var x) (setMacro))`, so every `.clj.dll` that defines a macro references the new class, the stdlib in `magic-unity/Runtime/magic/` included.
-   - To do: refresh Unity's `Magic.Runtime.dll` in the same release. Without it players fail too, not just the Editor compiler as after step 2.
    - Tests (`dynamic.clj`): `zero-arity-method-call`, `zero-arity-method-call-without-method` (property-only and field-only, known and unknown type; missing; null target).
 4. **Done: compile time didn't separate static and instance methods** (§6.5).
    - Done: `analyze-host-interop` and `analyze-host-call` (`analyze_host_forms.clj`) match only static methods for a static target and only instance methods, interfaces' included, for an instance target. So does `(Type/foo)` on a type defined in the same form.
@@ -68,26 +66,41 @@ Findings, measured divergences, history, `integrated`'s usage and the options: [
    - An instance call with an argument list still compiles and throws at run time, as in step 3.
    - `clojure.string.clj.dll` changed too: without the static `Regex.Split`, `(.Split re s limit)` in `split` resolves at compile time.
    - `integrated`'s `:build` (HEAD 8016c463ac, 216 DLLs) is byte-identical with and without this step.
-   - Left for step 5, the run-time call sites: `(.IsNullOrEmpty "abc" "x")` throws `IndexOutOfRangeException`, and `(Object/Equals 1)` binds the instance `Equals` and throws `TargetInvocationException`.
+   - The run-time call sites, such as `(.IsNullOrEmpty "abc" "x")` and `(Object/Equals 1)`, are step 5.
    - Tests (`interop.clj`): `static-target-without-static-method`, `instance-target-with-only-static-method`, `static-method-with-wrong-argument-count`, `static-and-instance-methods-resolve`.
-5. **Runtime doesn't separate static and instance members** (§6.5). `magic-runtime/Magic.Runtime/Callsite.cs:244-258` (default binding flags). Filter instance only. Test: untyped `(.S x)` gives a clear error instead of `IndexOutOfRangeException`.
-   - Calls with arguments have the same bug: `Dispatch.BindToMethod` (`Dispatch.cs:65-67`) calls `GetMethods()` without its `bindingFlags`. The generated `CallsiteStaticMethodNN` classes pass `Instance` instead of `Static`, so fix that template before applying the flags, then run `bb dev-callsites`.
-   - Static lookup must still find inherited methods, such as `(String/ReferenceEquals a b)`: `GetMethods` with `Static` needs `FlattenHierarchy`.
+5. **Done: runtime didn't separate static and instance members** (§6.5).
+   - Done: `CallSiteSetMember`, `CallSiteZeroArityMember`, `CallsiteInstanceMethod00` and `CallSiteFieldOrProperty` (`Callsite.cs`) look up instance members only, and `Dispatch.BindToMethod` applies its `bindingFlags`. A static member through an instance throws the call site's "Could not …" `ArgumentException`.
+   - Breaking: `(.Empty (identity "x"))` read the static field and `set!` wrote it; both now throw.
+   - The generated `CallsiteStaticMethodNN` classes call the new `Dispatch.BindToStaticMethod`, which binds the type's own static methods, then each base type's. `FlattenHierarchy` also returns the methods a subclass hides, so a call that needs a conversion became ambiguous.
+   - Overloaded static methods inherited from a base type now resolve at run time: `(UTF8Encoding/GetEncoding (identity "utf-8"))` threw.
+   - A static member that hides a base type's instance member no longer blocks it: the instance member is used, as at compile time.
+   - `InvokeInstanceMethod` and `InvokeStaticMethod`, used by the legacy branch and by calls with too many arguments for a call site, changed too; `SetMember` and `InvokeZeroArityMember` still match static members until step 6.
+   - `integrated`'s `:build` DLLs from step 0 have 65 untyped member sites, none naming a static member (`DayOfYear`, `AddDays`, `rm`, `assoc`, …), and no dynamic static call.
+   - Inherited and hidden members were checked before and after with a throwaway C# assembly; permanent tests for those shapes are step 8.
+   - Tests (`dynamic.clj`): `dynamic-target-without-matching-kind-of-member`, `dynamic-instance-members`, `dynamic-static-method-call`.
 6. **Compile-time and runtime orders differ** (§6.1). Replace `analyze_host_forms.clj:88-96` (`.-foo`) and `:173-184` (`.foo`), `Callsite.cs:201-213` (`CallSiteSetMember`) and `:244-258` (`CallSiteZeroArityMember`), and `magic-runtime/Magic.Runtime/Dispatch.cs:26-63` (legacy) with the shared resolver.
    - Test: inside a `deftype` with field `^:unsynchronized-mutable a` and a same-named interface method, `(set! (. this a) v)` errors, and `(set! a v)` and `(set! (.-a this) v)` write the field; the same with a protocol method `a`. Needs step 1's raise.
    - The resolver should skip properties with no public getter (for reads) or with index parameters. Today an untyped `.foo` or `.-foo` throws `NullReferenceException` on a write-only property and `TargetInvocationException` on an indexed one (`(.-Chars (identity "abc"))`), instead of the call site's "Could not …" error.
-   - Open: move `Dispatch.cs`'s legacy entry points (`SetMember`, `InvokeZeroArityMember`, `InvokeInstanceMethod`, `InvokeStaticMethod`, `InvokeConstructor`) onto the resolver, or delete them? They run only when `*legacy-dynamic-callsites*` (`magic-compiler/src/magic/flags.clj:22`, default false) is bound true. Nothing in the repo or `integrated`'s `magic.edn` binds it, and no committed `.clj.dll` calls them: `magic.core.clj.dll` holds two of the names only as string literals in the compiler's own legacy branch (byte search). The rest of `Dispatch` stays: every generated call site calls `Dispatch.BindToMethod` or `BindToConstructor`. Deleting them also means deleting the flag and its branches in `core.clj` (`fallback-dynamic-method-compiler`, `dynamic-zero-arity-compiler`, the constructor and `set!` paths).
+   - Legacy entry points in `Dispatch.cs`: keep them, and move `SetMember` and `InvokeZeroArityMember` onto the resolver.
+     - `InvokeInstanceMethod` and `InvokeStaticMethod` can't be deleted: untyped calls with more arguments than the generated call sites cover (19) use them by default (`fallback-dynamic-method-compiler`, `core.clj`).
+     - `SetMember`, `InvokeZeroArityMember` and `InvokeConstructor` run only when `*legacy-dynamic-callsites*` (`magic-compiler/src/magic/flags.clj:22`, default false) is bound true. Nothing in the repo or `integrated`'s `magic.edn` binds it. Deleting them, the flag and its branches in `core.clj` is a separate cleanup.
+     - No committed `.clj.dll` calls any of the five (byte search).
+     - The legacy branch compiles `.-foo` to `InvokeZeroArityMember` too, so it can't tell `.foo` from `.-foo`.
 7. **Records' `.count` differs from JVM.**
    - Known type: `.count` on a record with a `count` field returns the field, because the merge order puts the field over the interface method.
    - Unknown type: `.count` throws on every record, `count` field or not: `(.count (identity (->R2 1)))` gives `ArgumentException` (ClojureCLR 1). Record `count`, `cons` and `assoc` are private explicit implementations (`clojure.lang.Counted.count`, …), and the runtime doesn't search interfaces; `seq`, `meta`, `empty` and `equiv` are public.
    - Kind-first ranking plus the runtime interface search makes the interface method win on both paths, as on JVM, so making them public shouldn't be needed. Test `(defrecord R [count meta])`, known and unknown type (§2), and untyped `.count` on a record without a `count` field.
    - It also fixes `ICollection.Count` on such a record: `get_Count` (`core_deftype.clj:256`) calls `(.count this#)`, which returns the field today. Test `(.Count ^System.Collections.ICollection (->R 10 20))` is 2.
-8. **Regression tests for the order.** One test per §2 row not already covered by steps 1-5, in `magic-compiler/test/magic/test/interop.clj` (known type) and `dynamic.clj` (unknown type); C# shapes need a test assembly or BCL types with the same shape. The probe scripts named in the record are gone, so rewrite the C# shapes from the §2 table, which has their results.
+8. **Regression tests for the order.** One test per §2 row not already covered by steps 1-5, in `magic-compiler/test/magic/test/interop.clj` (known type) and `dynamic.clj` (unknown type); C# shapes need a test assembly or BCL types with the same shape. The original probe scripts are gone, so rewrite the C# shapes from the §2 table, which has their results.
 9. **Docs.** Record the order in `docs/clojure-divergences.md`.
    - Update its `(set! (. this a) 2)` row and the paragraph on `(. this a)` ("Which members `set!` writes, and how it rounds"): they say MAGIC writes the field, and step 6 makes it a compile error, as on JVM.
 10. **The reverse shape resolves to the base field** (§2, base field `bar` / subclass property `bar`). After C lands, decide whether the more-derived declaration should win between a field and a property, with field-first when both are declared on the same type.
 11. **Done, on `develop`: `set!` inside a `deftype` wrote `this` when the target was another instance of the type** (§6.7).
     - Not fixed: the bare `(fn [] (set! n v))` in a method. Tracked in #311.
+12. **Unity's `Magic.Runtime.dll` is stale, so this branch's Unity package is broken until it is refreshed.** Do this last, before merging.
+    - It lacks `CallSiteFieldOrProperty` (step 2), which the Editor's `magic.core.clj.dll` references, and `CallsiteInstanceMethod00` (step 3), which the stdlib in `magic-unity/Runtime/magic/` references. So players fail too, not just the Editor compiler.
+    - Refresh it as in `CLAUDE.md`, "Paired bootstrap refresh".
+    - Then run `unity-examples/magic-unity-smoke` through IL2CPP. No step has had an IL2CPP build, and step 6 may add delegates over interface types.
 
 ## Follow-ups
 
@@ -95,6 +108,10 @@ Bugs found on the way that no step covers.
 
 - **An unresolved call on a value type gives invalid IL.** `(. 5 (Nope))` and `(. (Guid/Empty) (NewGuid))` throw `InvalidProgramException` instead of the "Could not invoke …" `ArgumentException`: `cached-dynamic-instance-method-compiler` (`core.clj`) doesn't box the target. With the type unknown the target is already boxed, so the call site is reached.
 - **A static call with the wrong number of arguments gives invalid IL when the type is defined in the same form**, such as `(let [] (defrecord R [x]) (R/Equals 1))`. The `:maybe-host-form` branch of `analyze-host-call` (`analyze_host_forms.clj`) takes the first static method with the name and ignores the arguments.
+- **Inherited static members don't resolve in every spelling** (older than this branch). `(. System.Text.UTF8Encoding (GetEncodings))` works, but `(System.Text.UTF8Encoding/GetEncodings)` and `System.Text.UTF8Encoding/UTF8` are compile errors. ClojureCLR accepts both, and JVM accepts an inherited static method.
+  `analyze-host-interop` and `analyze-host-field` (`analyze_host_forms.clj`) don't look at base types for a static target; `analyze-host-call` does, through `get-methods`.
+  Open: fix it in step 6's resolver, or separately?
+- **The static method picked for a type defined in the same form may not be stable** (from reading the code, not reproduced). The same `:maybe-host-form` branch takes the `first` of `get-methods`, which returns a set, so with overloads the order isn't guaranteed. Matching on the arguments fixes this too.
 
 ## Appendix
 

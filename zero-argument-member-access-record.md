@@ -1,3 +1,7 @@
+# Zero-argument member access: findings
+
+Sections 1 and 2 and the short answer describe MAGIC at 680ae3f8, before any fix. For what has changed since, see §6 and [the plan](zero-argument-member-access-plan.md).
+
 ## Short answer
 
 - **MAGIC doesn't agree with itself.** When the target's type is known at compile time it prefers property, then field, then method. When the type is unknown, the runtime prefers method, then property, then field. JVM Clojure and ClojureCLR each use one order everywhere, and the two orders differ from each other.
@@ -105,7 +109,7 @@ Two latent hazards:
 2. (Fixed, step 2 of the plan.) An untyped `.-foo` ignored the `-` and could call a method.
 3. (Fixed, step 3 of the plan.) `(. x (foo))` could read a field or property.
 4. (Fixed, step 1 of the plan.) `set!` emitted nothing for a method, a missing member or an untyped `.-foo`.
-5. Static members reached through an instance produce invalid IL or an `IndexOutOfRangeException`.
+5. (Fixed, steps 4 and 5 of the plan.) Static members reached through an instance produced invalid IL or an `IndexOutOfRangeException`.
 6. Explicitly implemented interface members resolve when the type is known but not at runtime. Record `count`, `cons` and `assoc` are explicit implementations, so untyped `.count` throws on every record.
 7. (Fixed, step 11 of the plan.) Inside a `deftype`, `set!` on another instance's field wrote `this`.
 
@@ -130,7 +134,3 @@ Two latent hazards:
 - The permanent pairing for shared code is the JVM server and MAGIC on devices; ClojureCLR is the non-default Editor option.
 - JVM's fields-versus-methods rule is deliberate and has a test (CLJ-1363). ClojureCLR's field-first order has no recorded rationale, and its `-` isn't enforced at runtime.
 - B and C cost the same and both fix the two .NET-specific hazards found (the Unity field clash and record equality).
-
-My test types and probe scripts are in `/private/tmp/claude-501/s/449285264136/scratchpad/za` (C# and .NET runs) and `/private/tmp/claude-501/s/449285264136/scratchpad/zj` (JVM runs); the `deftype` `set!` and record `.count` rows come from `/private/tmp/claude-501/s/449285264136/scratchpad/za/probe9.clj`, `/private/tmp/claude-501/s/449285264136/scratchpad/za/probe10.clj`, `/private/tmp/claude-501/s/449285264136/scratchpad/zj/probe_jvm4.clj` and `/private/tmp/claude-501/s/449285264136/scratchpad/zj/probe_jvm5.clj`. The `integrated` survey is in `/private/tmp/claude-501/s/449285264136/scratchpad/integrated-dot.txt` and `/private/tmp/claude-501/s/449285264136/scratchpad/integrated-types.txt`. That folder is temporary. I made no code changes.
-
-I can publish this as a shareable page if you want to pass it along.

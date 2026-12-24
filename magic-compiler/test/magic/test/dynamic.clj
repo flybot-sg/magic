@@ -77,6 +77,58 @@
     "Could not invoke zero arity method `Nope` on target abc." (. (identity "abc") (Nope))
     "Could not invoke zero arity method `Nope` on target null." (. (identity nil) (Nope))))
 
+;; an instance target only has instance members, a static target static methods.
+;; the set! rows write the value the member already has
+(deftest dynamic-target-without-matching-kind-of-member
+  (are [message expr]
+       (= [ArgumentException message]
+          (try expr (catch Exception e [(type e) (.Message e)])))
+    ;; static method
+    "Could not invoke zero arity member `NewGuid` on target 00000000-0000-0000-0000-000000000000."
+    (.NewGuid (identity (Guid/Empty)))
+    "Could not invoke zero arity method `NewGuid` on target 00000000-0000-0000-0000-000000000000."
+    (. (identity (Guid/Empty)) (NewGuid))
+    "Could not invoke instance member method `IsNullOrEmpty` on target abc (System.String) with argument types System.String."
+    (.IsNullOrEmpty (identity "abc") "x")
+    "Could not invoke instance member method `IsNullOrEmpty` on target abc (System.String) with argument types System.String."
+    (.IsNullOrEmpty "abc" "x")
+    ;; static property
+    "Could not invoke zero arity member `InvariantCulture` on target en-US."
+    (.InvariantCulture (identity (System.Globalization.CultureInfo. "en-US")))
+    "Could not read field or property `InvariantCulture` on target en-US."
+    (.-InvariantCulture (identity (System.Globalization.CultureInfo. "en-US")))
+    "Could not set member `DefaultThreadCurrentCulture` on target en-US, no such member exists."
+    (set! (.DefaultThreadCurrentCulture (identity (System.Globalization.CultureInfo. "en-US"))) nil)
+    ;; static field
+    "Could not invoke zero arity member `Empty` on target abc." (.Empty (identity "abc"))
+    "Could not read field or property `Empty` on target abc." (.-Empty (identity "abc"))
+    "Could not set member `Empty` on target 00000000-0000-0000-0000-000000000000, no such member exists."
+    (set! (.Empty (identity (Guid/Empty))) (Guid/Empty))
+    ;; the static Equals takes two arguments, the instance one takes one
+    "Could not invoke static method `Equals` on type System.Object with argument types System.Int64."
+    (Object/Equals 1)))
+
+(deftest dynamic-instance-members
+  (are [expected expr] (= expected expr)
+    false (.CanTimeout (identity (System.IO.MemoryStream.)))
+    false (.-CanTimeout (identity (System.IO.MemoryStream.)))
+    false (.Equals (identity (ArgumentException. "m")) 1)
+    ;; Exception's GetType hides Object's
+    ArgumentException (.GetType (identity (ArgumentException. "m")))
+    ArgumentException (. (identity (ArgumentException. "m")) (GetType))
+    "src" (let [e (identity (ArgumentException. "m"))]
+            (set! (.Source e) "src")
+            (.Source e))
+    ;; String also has a static Equals with two parameters
+    true (.Equals (identity "a") "A" StringComparison/OrdinalIgnoreCase)))
+
+(deftest dynamic-static-method-call
+  (are [expected expr] (= expected expr)
+    3 (Math/Abs (identity -3))
+    3.5 (Math/Abs (identity -3.5))
+    ;; inherited from Encoding
+    "utf-8" (.WebName (System.Text.UTF8Encoding/GetEncoding (identity "utf-8")))))
+
 (deftest field-set
   (is
    (= "Hello!"
