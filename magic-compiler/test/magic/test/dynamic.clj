@@ -1,7 +1,8 @@
 (ns magic.test.dynamic
   (:require [clojure.test :refer [deftest is are]]
             [magic.api :as m]
-            [magic.flags :as flags]))
+            [magic.flags :as flags]
+            [magic.test.common :refer [compile-error-cause]]))
 
 ;; using identity to drop type information
 
@@ -17,6 +18,10 @@
     "llo" (.Substring (identity "hello") 2 3)
     "llo" (.Substring (identity "hello") 2.5 3.2)
     "llo" (.Substring (identity "hello") (int 2) (int 3))))
+
+(deftest static-method-without-arguments-or-a-match
+  (is (= "Could not find static method nope with args [] for type System.Math while analyzing form (. Math (nope))"
+         (compile-error-cause '(. Math (nope))))))
 
 (deftest field-read
   (are [expected expr] (= expected expr)
