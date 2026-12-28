@@ -2308,7 +2308,6 @@
    :static-field        #'static-field-compiler
    :instance-field      #'instance-field-compiler
    :dynamic-field       #'dynamic-field-compiler
-   :dynamic-method      #'dynamic-method-compiler
    :dynamic-instance-method #'dynamic-method-compiler
    :dynamic-static-method   #'dynamic-method-compiler
    :dynamic-zero-arity  #'dynamic-zero-arity-compiler
