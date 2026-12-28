@@ -43,7 +43,7 @@
  clojure.zip {:source "magic-compiler/src/stdlib/clojure/zip.clj", :sha256 "b16e741a48aba671d437e94da04839dbeaf2dcff4c0c0c4b1c51f3de4c386276"}
  mage.core {:source "mage/src/mage/core.clj", :sha256 "4f9e615a01401f1e5b24c58e884ab981af80ef9f14afd2fd0e937138c51c8177"}
  magic.analyzer {:source "magic-compiler/src/magic/analyzer.clj", :sha256 "3c2a281ab451da11158a2ec0682028e2851ff57f9d48047ed536bd228757961b"}
- magic.analyzer.analyze_host_forms {:source "magic-compiler/src/magic/analyzer/analyze_host_forms.clj", :sha256 "1dbbb4208265896fc7c146c1bef63af78b3d097384b1f8ca6ccfc1869e3eb20d"}
+ magic.analyzer.analyze_host_forms {:source "magic-compiler/src/magic/analyzer/analyze_host_forms.clj", :sha256 "65df7801345a8ac2f7df9371a73a2ac0d4c68ae80b87ebabc99c3eed35061e0e"}
  magic.analyzer.binder {:source "magic-compiler/src/magic/analyzer/binder.clj", :sha256 "bfb28ea9f585912fed8251f7e3ca95df69562af32af8790de9712bd5948536d1"}
  magic.analyzer.collect_closed_overs {:source "magic-compiler/src/magic/analyzer/collect_closed_overs.clj", :sha256 "8eb887d4e3c5503d00c0c05fb7f04aeaee878a31023ca757e8f736021d27824a"}
  magic.analyzer.errors {:source "magic-compiler/src/magic/analyzer/errors.clj", :sha256 "fe53f69897cb8a97d157123cd47330db3b71507aeb63a11582b9572fd8fafa6f"}
@@ -60,7 +60,7 @@
  magic.analyzer.untyped_passes {:source "magic-compiler/src/magic/analyzer/untyped_passes.clj", :sha256 "31647af86934bcb6fbf7d78e8f4053c279fdf5571a09aa8adc58d546937d2610"}
  magic.analyzer.util {:source "magic-compiler/src/magic/analyzer/util.clj", :sha256 "be6707f8788c9099ae21f4597cc33ba452cf877109f0d8c8900d1e24803dce5b"}
  magic.api {:source "magic-compiler/src/magic/api.clj", :sha256 "ca9b1aa2819930467bd2bb994a69acddf3e92c4d820517f75624ff5a48f10357"}
- magic.core {:source "magic-compiler/src/magic/core.clj", :sha256 "31e1d444f4fb1d41fa4ab8d06b54193a1f6c4ee1a35c72d2f800765ec602197f"}
+ magic.core {:source "magic-compiler/src/magic/core.clj", :sha256 "eeb3ac00c9ac44f317b0c6688ebfdb4916c9276b60cc3bed5061cb35dfa37fd6"}
  magic.deps.basis {:source "magic-deps/magic/deps/basis.clj", :sha256 "215fc06d8df0fd6234aaa4b9a07e8b29e900d6e9fb535b9f6cebef7c540099f9"}
  magic.deps.git {:source "magic-deps/magic/deps/git.clj", :sha256 "0b10fe9ed89463a1917aaed6586d2bf4995dae8f9ada2fd6666e0639f891d733"}
  magic.deps.load_path {:source "magic-deps/magic/deps/load_path.clj", :sha256 "e1ea2c363a58dba551cd6a9e22da560c300f54711fe6c9f756cc6c1e0d5ae6e4"}
