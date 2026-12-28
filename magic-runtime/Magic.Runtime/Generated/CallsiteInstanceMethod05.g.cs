@@ -27,7 +27,7 @@ namespace Magic
                 cache.CacheMethod(target, arg0, arg1, arg2, arg3, arg4, f);
                 return f(target, arg0, arg1, arg2, arg3, arg4);
             }
-            throw new ArgumentException($"Could not invoke instance member method `{MemberName}` on target {target.ToString()} ({target.GetType()}) with argument types {arg0.GetType()}, {arg1.GetType()}, {arg2.GetType()}, {arg3.GetType()}, {arg4.GetType()}.");
+            throw new ArgumentException($"Could not invoke instance member method `{MemberName}` on target {target.ToString()} ({target.GetType()}) with argument types {Dispatch.TypeNames(arg0,arg1,arg2,arg3,arg4)}.");
         }
 
     }

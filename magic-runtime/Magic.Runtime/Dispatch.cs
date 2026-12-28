@@ -84,7 +84,8 @@ namespace Magic
             return ctor;
         }
 
-        static string TypeNames(object[] args)
+        // the argument types in the error for a call that matches nothing
+        internal static string TypeNames(params object[] args)
             => String.Join(", ", args.Select(a => a == null ? "null" : a.GetType().ToString()));
 
         public static object InvokeInstanceMethod(object o, string name, object[] args)

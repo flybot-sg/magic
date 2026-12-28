@@ -34,10 +34,17 @@
        (= (repeat 2 [ArgumentException message])
           (for [legacy? [false true]]
             (binding [flags/*legacy-dynamic-callsites* legacy?] (error-of form))))
-    "Could not invoke instance member method `nope` on target 5 (System.Int64) with argument types System.Int64, System.Int64, System.String."
-    '(.nope (identity 5) 1 2 "a")
-    "Could not invoke static method `Max` on type System.Math with argument types System.Int64, System.Int64, System.String."
-    '(Math/Max (identity 1) (identity 2) (identity "a"))))
+    "Could not invoke instance member method `nope` on target 5 (System.Int64) with argument types System.Int64, null, System.String."
+    '(.nope (identity 5) 1 nil "a")
+    "Could not invoke static method `Max` on type System.Math with argument types System.Int64, null, System.String."
+    '(Math/Max (identity 1) (identity nil) (identity "a"))
+    ;; a lone nil must not become the params array itself
+    "Could not invoke static method `Max` on type System.Math with argument types null."
+    '(Math/Max (identity nil))))
+
+(deftest constructor-without-a-match
+  (is (= [ArgumentException "Could not invoke constructor `System.Version` with types System.Int64, null, System.String, System.Int64, System.Int64."]
+         (error-of '(new Version (identity 1) (identity nil) (identity "a") 1 1)))))
 
 (deftest static-method-without-arguments-or-a-match
   (is (= "Could not find static method nope with args [] for type System.Math while analyzing form (. Math (nope))"

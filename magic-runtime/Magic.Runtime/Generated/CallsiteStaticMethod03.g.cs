@@ -29,7 +29,7 @@ namespace Magic
                 cache.CacheMethod(arg0,arg1,arg2, f);
                 return f(arg0,arg1,arg2);
             }
-            throw new ArgumentException($"Could not invoke static method `{MemberName}` on type {Target} with argument types {arg0.GetType()}, {arg1.GetType()}, {arg2.GetType()}.");
+            throw new ArgumentException($"Could not invoke static method `{MemberName}` on type {Target} with argument types {Dispatch.TypeNames(arg0,arg1,arg2)}.");
         }
     }
 }
