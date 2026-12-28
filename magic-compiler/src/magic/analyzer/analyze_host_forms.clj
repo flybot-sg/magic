@@ -234,9 +234,11 @@
                      {:method meth}
                      (if-let [best-method (select-method candidates' (map ast-type args))]
                        {:method best-method}
-                       {:op (if static? 
-                              :dynamic-static-method
-                              :dynamic-instance-method)}))))
+                       (cond
+                         ;; without arguments there is nothing left to resolve at run time
+                         (and static? (empty? args)) (error ::errors/missing-static-method ast)
+                         static?                     {:op :dynamic-static-method}
+                         :else                       {:op :dynamic-instance-method})))))
           (merge ast
                  {:op (if static?
                         :dynamic-static-method
