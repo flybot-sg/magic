@@ -25,7 +25,7 @@ namespace Magic
                 cache.CacheMethod(arg0, f);
                 return (T)f(arg0);
             }
-            throw new ArgumentException($"Could not invoke constructor `{typeof(T)}` with types {arg0.GetType()}.");
+            throw new ArgumentException($"Could not invoke constructor `{typeof(T)}` with types {Dispatch.TypeNames(arg0)}.");
         }
     }
 }

@@ -25,7 +25,7 @@ namespace Magic
                 cache.CacheMethod({{#subscripts}}arg{{.}},{{/subscripts}} f);
                 return (T)f({{#subscripts}}arg{{.}},{{/subscripts}});
             }
-            throw new ArgumentException($"Could not invoke constructor `{typeof(T)}` with types{{#subscripts}} {arg{{.}}.GetType()},{{/subscripts}}.");
+            throw new ArgumentException($"Could not invoke constructor `{typeof(T)}` with types {Dispatch.TypeNames({{#subscripts}}arg{{.}},{{/subscripts}})}.");
         }
     }
 }
