@@ -139,7 +139,7 @@
 (defn analyze-host-interop
   "Analyze (.foo a) (. a foo) into instance method invocation, field access, or property getter"
   {:pass-info {:walk :post :after #{#'uniquify-locals}}}
-  [{:keys [m-or-f args target op] :as ast}]
+  [{:keys [m-or-f target op] :as ast}]
   (if (= :host-interop op)
     (if (re-find #"\[" (str m-or-f))
       (throw (ex-info "Generic support disabled" {}))
@@ -179,17 +179,13 @@
                            :property property}))
             matched? (not= :host-interop (:op ast*))]
         ;; NOTE for runtime dynamic dispatch (when target-type is unknown)
-        ;; we will have no match, :op will become :dynamic-method or dynamic-zero-arity
+        ;; we will have no match, :op will become :dynamic-zero-arity
         ;; also keeps :m-or-f
-        (cond matched?                      (dissoc ast* :m-or-f)
-              (and static? (empty? args))   (error ::errors/missing-static-zero-arity ast*)
-              static?                       (error ::errors/missing-static-method ast*)
+        (cond matched?                         (dissoc ast* :m-or-f)
+              static?                          (error ::errors/missing-static-zero-arity ast*)
               (and target-type
-                   (not= target-type Object)
-                   (not static?)
-                   (empty? args))           (error ::errors/missing-instance-zero-arity ast*)
-              (empty? args)                 (assoc ast* :op :dynamic-zero-arity)
-              :else                         (assoc ast* :op :dynamic-method))))
+                   (not= target-type Object))  (error ::errors/missing-instance-zero-arity ast*)
+              :else                            (assoc ast* :op :dynamic-zero-arity))))
     ast))
 
 
