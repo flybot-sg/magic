@@ -22,7 +22,7 @@ namespace Magic
             if(cache.TryGet(arg0, out var result))
                 return result(arg0);
 
-            var method = Dispatch.BindToMethod(BindingFlags.Public | BindingFlags.Instance, Target, MemberName, new [] { arg0 });
+            var method = Dispatch.BindToStaticMethod(Target, MemberName, new [] { arg0 });
             if (method != null)
             {
                 var f = DelegateHelpers.GetMethodDelegate01(method);

@@ -50,6 +50,9 @@
        (= (repeat 2 [ArgumentException message]) (on-both-paths error-of form))
     "Could not invoke instance member method `nope` on target 5 (System.Int64) with argument types System.Int64, null, System.String."
     '(.nope (identity 5) 1 nil "a")
+    ;; only a static method has the name
+    "Could not invoke instance member method `IsNullOrEmpty` on target abc (System.String) with argument types System.String."
+    '(.IsNullOrEmpty (identity "abc") "x")
     "Could not invoke static method `Max` on type System.Math with argument types System.Int64, null, System.String."
     '(Math/Max (identity 1) (identity nil) (identity "a"))
     ;; a lone nil must not become the params array itself
@@ -77,6 +80,10 @@
 (deftest static-method-without-arguments-or-a-match
   (is (= "Could not find static method nope with args [] for type System.Math while analyzing form (. Math (nope))"
          (compile-error-cause '(. Math (nope))))))
+
+(deftest inherited-static-method
+  (is (= ["utf-8" "utf-8"]
+         (on-both-paths m/eval '(.WebName (System.Text.UTF8Encoding/GetEncoding (identity "utf-8")))))))
 
 (deftest field-read
   (are [expected expr] (= expected expr)
