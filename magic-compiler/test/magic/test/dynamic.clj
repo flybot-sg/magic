@@ -19,6 +19,12 @@
     "llo" (.Substring (identity "hello") 2.5 3.2)
     "llo" (.Substring (identity "hello") (int 2) (int 3))))
 
+;; mapv reuses one call site, with repeated and new argument types
+(deftest static-and-constructor-invocation
+  (are [expected form] (= expected (m/eval form))
+    [2 2.5 3] '(mapv (fn [x] (Math/Max x (identity 2))) [1 2.5 3])
+    ["a" "" "b"] '(mapv (fn [x] (str (new System.Text.StringBuilder x))) ["a" 16 "b"])))
+
 (deftest static-method-without-arguments-or-a-match
   (is (= "Could not find static method nope with args [] for type System.Math while analyzing form (. Math (nope))"
          (compile-error-cause '(. Math (nope))))))

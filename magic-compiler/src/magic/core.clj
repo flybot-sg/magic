@@ -660,6 +660,9 @@
 (def internal-static-field
   (enum-or FieldAttributes/Assembly FieldAttributes/Static))
 
+;; The call site classes by argument count. The static method and constructor
+;; tables start at one argument.
+
 (def callsite-instance-method-types
   [Magic.CallSiteZeroArityMember
    Magic.CallsiteInstanceMethod01
@@ -765,23 +768,28 @@
           closed-method (.MakeGenericMethod open-method (into-array Type signature))]
       [(il/ldnull) (il/call closed-method) (il/pop)])))
 
-(defn cached-dynamic-instance-method-compiler
-  [{:keys [method target args] :as ast} compilers]
-  (let [callsite-name (u/gensym (str "<callsite>" method))
-        callsite-type (get callsite-instance-method-types (count args))
+(defn- load-callsite
+  "Symbolic bytecode that leaves the call site for a dynamic call on the stack.
+   Each thread creates its own on first use, with the constructor arguments that
+   ctor-args-il pushes. name-hint only makes the name of the cache field readable."
+  [callsite-type name-hint ctor-args-il]
+  (let [callsite-name (u/gensym (str "<callsite>" name-hint))
         callsite-field (il/field callsite-type callsite-name internal-static-field [[ThreadStaticAttribute]])
         skip-label (il/label)]
-    (when-not callsite-type
-      (throw! "[cached-dynamic-instance-method-compiler] null callsite-type! " (:form ast) (dec (count args)) (count args)))
     [(il/ldsfld callsite-field)
-     (il/ldnull)
-     (il/ceq)
-     (il/brfalse skip-label)
-     (load-constant (munge (str method)))
+     (il/brtrue skip-label)
+     ctor-args-il
      (il/newobj (first (.GetConstructors callsite-type)))
      (il/stsfld callsite-field)
      skip-label
-     (il/ldsfld callsite-field)
+     (il/ldsfld callsite-field)]))
+
+(defn cached-dynamic-instance-method-compiler
+  [{:keys [method target args] :as ast} compilers]
+  (let [callsite-type (get callsite-instance-method-types (count args))]
+    (when-not callsite-type
+      (throw! "[cached-dynamic-instance-method-compiler] null callsite-type! " (:form ast) (dec (count args)) (count args)))
+    [(load-callsite callsite-type method (load-constant (munge (str method))))
      (compile target compilers)
      (map
       (fn [c]
@@ -808,22 +816,11 @@
 
 (defn cached-dynamic-static-method-compiler
   [{:keys [method target args] :as ast} compilers]
-  (let [callsite-name (u/gensym (str "<callsite>" method))
-        callsite-type (get callsite-static-method-types (dec (count args)))
-        callsite-field (il/field callsite-type callsite-name internal-static-field [[ThreadStaticAttribute]])
-        skip-label (il/label)]
+  (let [callsite-type (get callsite-static-method-types (dec (count args)))]
     (when-not callsite-type
       (throw! "[cached-dynamic-static-method-compiler] null callsite-type!" (:form ast)))
-    [(il/ldsfld callsite-field)
-     (il/ldnull)
-     (il/ceq)
-     (il/brfalse skip-label)
-     (compile target compilers)
-     (load-constant (munge (str method)))
-     (il/newobj (first (.GetConstructors callsite-type)))
-     (il/stsfld callsite-field)
-     skip-label
-     (il/ldsfld callsite-field)
+    [(load-callsite callsite-type method [(compile target compilers)
+                                          (load-constant (munge (str method)))])
      (map
       (fn [c]
         [(compile c compilers)
@@ -850,22 +847,12 @@
 (defn dynamic-zero-arity-compiler
   "Symbolic bytecode for dynamic fields"
   [{:keys [:m-or-f target]} compilers]
-  (if *legacy-dynamic-callsites*
-    [(compile target compilers)
-     (load-constant (str m-or-f))
-     (il/call (interop/method Magic.Dispatch "InvokeZeroArityMember" Object String))]
-    (let [callsite-name (u/gensym (str "<callsite>" m-or-f))
-          callsite-field (il/field Magic.CallSiteZeroArityMember callsite-name internal-static-field [[ThreadStaticAttribute]])
-          skip-label (il/label)]
-      [(il/ldsfld callsite-field)
-       (il/ldnull)
-       (il/ceq)
-       (il/brfalse skip-label)
-       (load-constant (str m-or-f))
-       (il/newobj (first (.GetConstructors Magic.CallSiteZeroArityMember)))
-       (il/stsfld callsite-field)
-       skip-label
-       (il/ldsfld callsite-field)
+  (let [member-name (load-constant (str m-or-f))]
+    (if *legacy-dynamic-callsites*
+      [(compile target compilers)
+       member-name
+       (il/call (interop/method Magic.Dispatch "InvokeZeroArityMember" Object String))]
+      [(load-callsite Magic.CallSiteZeroArityMember m-or-f member-name)
        (compile target compilers)
        (il/callvirt (interop/method Magic.CallSiteZeroArityMember "Invoke" Object))])))
 
@@ -882,21 +869,11 @@
      (prepare-array args compilers)
      (il/call (interop/method Magic.Dispatch "InvokeConstructor" Type |System.Object[]|))
      (convert-type Object type)]
-    (let [callsite-name (u/gensym (str "<callsite>" type))
-          callsite-type (get callsite-constructor-types (dec (count args)))
-          callsite-type (.MakeGenericType callsite-type (into-array Type [type]))
-          callsite-field (il/field callsite-type callsite-name internal-static-field [[ThreadStaticAttribute]])
-          skip-label (il/label)]
+    (let [callsite-type (get callsite-constructor-types (dec (count args)))
+          callsite-type (.MakeGenericType callsite-type (into-array Type [type]))]
       (when-not callsite-type
         (throw! "[dynamic-constructor-compiler] null callsite-type!" (:form ast)))
-      [(il/ldsfld callsite-field)
-       (il/ldnull)
-       (il/ceq)
-       (il/brfalse skip-label)
-       (il/newobj (first (.GetConstructors callsite-type)))
-       (il/stsfld callsite-field)
-       skip-label
-       (il/ldsfld callsite-field)
+      [(load-callsite callsite-type type nil)
        (map
         (fn [c]
           [(compile c compilers)
@@ -1293,23 +1270,12 @@
                     Object
                     [(il/call (magic.interop/method Magic.Dispatch "SetMember" Object String Object))
                      (il/pop)])
-      (let [callsite-name (u/gensym (str "<callsite>set!" member-name))
-            callsite-field (il/field Magic.CallSiteSetMember callsite-name internal-static-field [[ThreadStaticAttribute]])
-            skip-label (il/label)]
-        (compile-set! ast compilers
-                      [(il/ldsfld callsite-field)
-                       (il/ldnull)
-                       (il/ceq)
-                       (il/brfalse skip-label)
-                       (load-constant member-name)
-                       (il/newobj (first (.GetConstructors Magic.CallSiteSetMember)))
-                       (il/stsfld callsite-field)
-                       skip-label
-                       (il/ldsfld callsite-field)
-                       (compile target' compilers)]
-                      Object
-                      [(il/callvirt (interop/method Magic.CallSiteSetMember "Invoke" Object Object))
-                       (il/pop)])))))
+      (compile-set! ast compilers
+                    [(load-callsite Magic.CallSiteSetMember (str "set!" member-name) (load-constant member-name))
+                     (compile target' compilers)]
+                    Object
+                    [(il/callvirt (interop/method Magic.CallSiteSetMember "Invoke" Object Object))
+                     (il/pop)]))))
 
 (defn set!-compiler
   [{:keys [target] :as ast} compilers]
