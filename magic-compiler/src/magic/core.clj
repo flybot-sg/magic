@@ -784,6 +784,17 @@
      skip-label
      (il/ldsfld callsite-field)]))
 
+(defn- invoke-callsite
+  "Symbolic bytecode that pushes args, boxed, and calls Invoke. The call site,
+   and the target of an instance call, must already be on the stack."
+  [callsite-type args compilers]
+  [(map
+    (fn [c]
+      [(compile c compilers)
+       (convert c Object)])
+    args)
+   (il/callvirt (.GetMethod callsite-type "Invoke"))])
+
 (defn cached-dynamic-instance-method-compiler
   [{:keys [method target args] :as ast} compilers]
   (let [callsite-type (get callsite-instance-method-types (count args))]
@@ -791,12 +802,7 @@
       (throw! "[cached-dynamic-instance-method-compiler] null callsite-type! " (:form ast) (dec (count args)) (count args)))
     [(load-callsite callsite-type method (load-constant (munge (str method))))
      (compile target compilers)
-     (map
-      (fn [c]
-        [(compile c compilers)
-         (convert c Object)])
-      args)
-     (il/callvirt (->> callsite-type .GetMethods (filter #(= "Invoke" (.Name %))) first))]))
+     (invoke-callsite callsite-type args compilers)]))
 
 (defn fallback-dynamic-method-compiler
   [{:keys [op method target args]} compilers]
@@ -821,12 +827,7 @@
       (throw! "[cached-dynamic-static-method-compiler] null callsite-type!" (:form ast)))
     [(load-callsite callsite-type method [(compile target compilers)
                                           (load-constant (munge (str method)))])
-     (map
-      (fn [c]
-        [(compile c compilers)
-         (convert c Object)])
-      args)
-     (il/callvirt (->> callsite-type .GetMethods (filter #(= "Invoke" (.Name %))) first))]))
+     (invoke-callsite callsite-type args compilers)]))
 
 (defn dynamic-static-method-compiler
   [{:keys [args] :as ast} compilers]
@@ -845,7 +846,7 @@
       (dynamic-static-method-compiler ast compilers))))
 
 (defn dynamic-zero-arity-compiler
-  "Symbolic bytecode for dynamic fields"
+  "Symbolic bytecode for a dynamic field, property or method without arguments"
   [{:keys [:m-or-f target]} compilers]
   (let [member-name (load-constant (str m-or-f))]
     (if *legacy-dynamic-callsites*
@@ -854,7 +855,7 @@
        (il/call (interop/method Magic.Dispatch "InvokeZeroArityMember" Object String))]
       [(load-callsite Magic.CallSiteZeroArityMember m-or-f member-name)
        (compile target compilers)
-       (il/callvirt (interop/method Magic.CallSiteZeroArityMember "Invoke" Object))])))
+       (invoke-callsite Magic.CallSiteZeroArityMember [] compilers)])))
 
 (defn dynamic-field-compiler
   "Symbolic bytecode for dynamic fields"
@@ -874,12 +875,7 @@
       (when-not callsite-type
         (throw! "[dynamic-constructor-compiler] null callsite-type!" (:form ast)))
       [(load-callsite callsite-type type nil)
-       (map
-        (fn [c]
-          [(compile c compilers)
-           (convert c Object)])
-        args)
-       (il/callvirt (->> callsite-type .GetMethods (filter #(= "Invoke" (.Name %))) first))])))
+       (invoke-callsite callsite-type args compilers)])))
 
 (defn static-method-compiler
   "Symbolic bytecode for static methods"
