@@ -795,15 +795,6 @@
     args)
    (il/callvirt (.GetMethod callsite-type "Invoke"))])
 
-(defn cached-dynamic-instance-method-compiler
-  [{:keys [method target args] :as ast} compilers]
-  (let [callsite-type (get callsite-instance-method-types (count args))]
-    (when-not callsite-type
-      (throw! "[cached-dynamic-instance-method-compiler] null callsite-type! " (:form ast) (dec (count args)) (count args)))
-    [(load-callsite callsite-type method (load-constant (munge (str method))))
-     (compile target compilers)
-     (invoke-callsite callsite-type args compilers)]))
-
 (defn fallback-dynamic-method-compiler
   [{:keys [op method target args]} compilers]
   (let [dispatch-method (if (= op :dynamic-instance-method)
@@ -815,24 +806,19 @@
      (il/call (interop/method Magic.Dispatch dispatch-method Object String |System.Object[]|))]))
 
 (defn dynamic-instance-method-compiler
-  [{:keys [args] :as ast} compilers]
-  (if (<= (count args) (count callsite-instance-method-types))
-    (cached-dynamic-instance-method-compiler ast compilers)
+  [{:keys [method target args] :as ast} compilers]
+  (if-let [callsite-type (get callsite-instance-method-types (count args))]
+    [(load-callsite callsite-type method (load-constant (munge (str method))))
+     (compile target compilers)
+     (invoke-callsite callsite-type args compilers)]
     (fallback-dynamic-method-compiler ast compilers)))
 
-(defn cached-dynamic-static-method-compiler
+(defn dynamic-static-method-compiler
   [{:keys [method target args] :as ast} compilers]
-  (let [callsite-type (get callsite-static-method-types (dec (count args)))]
-    (when-not callsite-type
-      (throw! "[cached-dynamic-static-method-compiler] null callsite-type!" (:form ast)))
+  (if-let [callsite-type (get callsite-static-method-types (dec (count args)))]
     [(load-callsite callsite-type method [(compile target compilers)
                                           (load-constant (munge (str method)))])
-     (invoke-callsite callsite-type args compilers)]))
-
-(defn dynamic-static-method-compiler
-  [{:keys [args] :as ast} compilers]
-  (if (<= (count args) (count callsite-static-method-types))
-    (cached-dynamic-static-method-compiler ast compilers)
+     (invoke-callsite callsite-type args compilers)]
     (fallback-dynamic-method-compiler ast compilers)))
 
 ;; TODO split into dynamic-instance-method-compiler and dynamic-static-method-compiler
@@ -863,19 +849,18 @@
   (dynamic-zero-arity-compiler (assoc ast :m-or-f field) compilers))
 
 (defn dynamic-constructor-compiler
-  "Symbolic bytecode for dynamic constructors"
-  [{:keys [type args] :as ast} compilers]
-  (if *legacy-dynamic-callsites*
+  "Symbolic bytecode for dynamic constructors. A call with more arguments than
+   the call sites take goes through Magic.Dispatch."
+  [{:keys [type args]} compilers]
+  (if-let [open-type (when-not *legacy-dynamic-callsites*
+                       (get callsite-constructor-types (dec (count args))))]
+    (let [callsite-type (.MakeGenericType open-type (into-array Type [type]))]
+      [(load-callsite callsite-type type nil)
+       (invoke-callsite callsite-type args compilers)])
     [(load-constant type)
      (prepare-array args compilers)
      (il/call (interop/method Magic.Dispatch "InvokeConstructor" Type |System.Object[]|))
-     (convert-type Object type)]
-    (let [callsite-type (get callsite-constructor-types (dec (count args)))
-          callsite-type (.MakeGenericType callsite-type (into-array Type [type]))]
-      (when-not callsite-type
-        (throw! "[dynamic-constructor-compiler] null callsite-type!" (:form ast)))
-      [(load-callsite callsite-type type nil)
-       (invoke-callsite callsite-type args compilers)])))
+     (convert-type Object type)]))
 
 (defn static-method-compiler
   "Symbolic bytecode for static methods"

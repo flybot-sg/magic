@@ -12,6 +12,7 @@
 - `set!` on an untyped target boxes a primitive value instead of failing with `InvalidProgramException`. It returns the value it was given, as on Clojure JVM. Before, it returned the converted value - [#302](https://github.com/flybot-sg/magic/issues/302).
 - **Breaking:** `set!` on a method, an immutable local or a missing member is a compile error, and on an untyped `(.-foo x)` it writes the member. Before, it did nothing, or failed with `InvalidProgramException` if its value was used - [#308](https://github.com/flybot-sg/magic/issues/308).
 - `set!` works on a type-hinted target such as `(set! ^long n 5)`. Inside a `deftype` method, `(set! (.-n ^T other) 9)` writes to `other` instead of `this`, and `(set! (.-n this) 9)` works in a closure - [#308](https://github.com/flybot-sg/magic/issues/308).
+- An instance call with exactly 20 arguments, or a constructor call with 20 or more, compiles when it is resolved at run time. Before, it failed with an internal error - [#313](https://github.com/flybot-sg/magic/issues/313).
 - A static call without arguments that matches no method fails with `Could not find static method` instead of `null callsite-type!` - [#316](https://github.com/flybot-sg/magic/issues/316).
 
 ### Runtime
