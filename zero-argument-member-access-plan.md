@@ -106,7 +106,7 @@ Findings, measured divergences, history, `integrated`'s usage and the options: [
 
 Bugs found on the way that no step covers.
 
-- **An unresolved call on a value type gives invalid IL.** `(. 5 (Nope))` and `(. (Guid/Empty) (NewGuid))` throw `InvalidProgramException` instead of the "Could not invoke …" `ArgumentException`: `cached-dynamic-instance-method-compiler` (`core.clj`) doesn't box the target. With the type unknown the target is already boxed, so the call site is reached.
+- **An unresolved call on a value type gives invalid IL**, such as `(. 5 (Nope))`. Tracked in #311.
 - **A static call with the wrong number of arguments gives invalid IL when the type is defined in the same form**, such as `(let [] (defrecord R [x]) (R/Equals 1))`. The `:maybe-host-form` branch of `analyze-host-call` (`analyze_host_forms.clj`) takes the first static method with the name and ignores the arguments.
 - **Inherited static members don't resolve in every spelling** (older than this branch). `(. System.Text.UTF8Encoding (GetEncodings))` works, but `(System.Text.UTF8Encoding/GetEncodings)` and `System.Text.UTF8Encoding/UTF8` are compile errors. ClojureCLR accepts both, and JVM accepts an inherited static method.
   `analyze-host-interop` and `analyze-host-field` (`analyze_host_forms.clj`) don't look at base types for a static target; `analyze-host-call` does, through `get-methods`.
