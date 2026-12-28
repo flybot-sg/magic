@@ -795,41 +795,31 @@
     args)
    (il/callvirt (.GetMethod callsite-type "Invoke"))])
 
-(defn fallback-dynamic-method-compiler
-  [{:keys [op method target args]} compilers]
-  (let [dispatch-method (if (= op :dynamic-instance-method)
-                          "InvokeInstanceMethod"
-                          "InvokeStaticMethod")]
-    [(compile target compilers)
-     (load-constant (munge (str method)))
-     (prepare-array args compilers)
-     (il/call (interop/method Magic.Dispatch dispatch-method Object String |System.Object[]|))]))
-
-(defn dynamic-instance-method-compiler
-  [{:keys [method target args] :as ast} compilers]
-  (if-let [callsite-type (get callsite-instance-method-types (count args))]
-    [(load-callsite callsite-type method (load-constant (munge (str method))))
-     (compile target compilers)
-     (invoke-callsite callsite-type args compilers)]
-    (fallback-dynamic-method-compiler ast compilers)))
-
-(defn dynamic-static-method-compiler
-  [{:keys [method target args] :as ast} compilers]
-  (if-let [callsite-type (get callsite-static-method-types (dec (count args)))]
-    [(load-callsite callsite-type method [(compile target compilers)
-                                          (load-constant (munge (str method)))])
-     (invoke-callsite callsite-type args compilers)]
-    (fallback-dynamic-method-compiler ast compilers)))
-
-;; TODO split into dynamic-instance-method-compiler and dynamic-static-method-compiler
 (defn dynamic-method-compiler
-  "Symbolic bytecode for dynamic methods"
-  [{:keys [op method target args] :as ast} compilers]
-  (if *legacy-dynamic-callsites*
-    (fallback-dynamic-method-compiler ast compilers)
-    (if (= op :dynamic-instance-method)
-      (dynamic-instance-method-compiler ast compilers)
-      (dynamic-static-method-compiler ast compilers))))
+  "Symbolic bytecode for dynamic methods. A call with more arguments than the
+   call sites take goes through Magic.Dispatch."
+  [{:keys [op method target args]} compilers]
+  (let [static? (not= op :dynamic-instance-method)
+        method-name (load-constant (munge (str method)))
+        callsite-type (when-not *legacy-dynamic-callsites*
+                        (if static?
+                          (get callsite-static-method-types (dec (count args)))
+                          (get callsite-instance-method-types (count args))))]
+    (cond
+      (nil? callsite-type)
+      [(compile target compilers)
+       method-name
+       (prepare-array args compilers)
+       (il/call (interop/method Magic.Dispatch
+                                (if static? "InvokeStaticMethod" "InvokeInstanceMethod")
+                                Object String |System.Object[]|))]
+      static?
+      [(load-callsite callsite-type method [(compile target compilers) method-name])
+       (invoke-callsite callsite-type args compilers)]
+      :else
+      [(load-callsite callsite-type method method-name)
+       (compile target compilers)
+       (invoke-callsite callsite-type args compilers)])))
 
 (defn dynamic-zero-arity-compiler
   "Symbolic bytecode for a dynamic field, property or method without arguments"
